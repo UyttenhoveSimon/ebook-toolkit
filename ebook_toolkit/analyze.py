@@ -7,8 +7,8 @@ Writes OUTDIR/<bookid>.txt (flagged passages) and OUTDIR/summary.json (metrics p
 import sys, os, re, glob, json, zipfile, html, collections, random, unicodedata, urllib.parse
 from concurrent.futures import ProcessPoolExecutor
 
-L, D, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
-os.makedirs(OUT, exist_ok=True)
+# dictionary folder (word-frequency lists): $EBOOK_TOOLKIT_DICT or ../dict; overridden by the CLI
+D = os.environ.get("EBOOK_TOOLKIT_DICT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dict"))
 
 STOP = {
     "en": "the and of to in that is was he for it with as his on be at by i this had not are but from or have",
@@ -199,6 +199,8 @@ def analyse(path):
 
 
 if __name__ == "__main__":
+    L, D, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+    os.makedirs(OUT, exist_ok=True)
     files = sorted(glob.glob(f"{L}/*/*/*.epub"))
     summary = {}
     with ProcessPoolExecutor(6) as ex:
