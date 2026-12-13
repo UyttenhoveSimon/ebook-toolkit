@@ -52,10 +52,14 @@ def split_spreads(pdf):
         first.append(len(out))
         w, h = p.rect.width, p.rect.height
         g = gut[pno] if gut[pno] is not None else spread_gutter(p, strict=False)
-        for clip in ((pymupdf.Rect(0, 0, g, h), pymupdf.Rect(g, 0, w, h)) if g else (None,)):
+        off = (p.cropbox.x0, p.cropbox.y0, p.cropbox.x0, p.cropbox.y0)
+        clips = [(r + off) & p.mediabox for r in (pymupdf.Rect(0, 0, g, h), pymupdf.Rect(g, 0, w, h))] if g and not p.rotation else []
+        if any(c.is_empty for c in clips):
+            clips = []  # rotated pages or odd page boxes: keep the page whole rather than guess
+        for clip in clips or (None,):
             out.insert_pdf(src, from_page=pno, to_page=pno)
             if clip:
-                out[-1].set_cropbox(clip + (p.cropbox.x0, p.cropbox.y0, p.cropbox.x0, p.cropbox.y0))
+                out[-1].set_cropbox(clip)
     out.set_toc([[lvl, t, first[pg - 1] + 1 if 1 <= pg <= len(first) else pg] for lvl, t, pg, *_ in src.get_toc(simple=False)])
     fd, path = tempfile.mkstemp(suffix=".pdf"); os.close(fd)
     out.save(path)

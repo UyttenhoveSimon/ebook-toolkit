@@ -323,3 +323,17 @@ def test_typewritten_book_is_not_one_code_block(tmp_path, dict_dir):
     import zipfile
     html = "".join(zipfile.ZipFile(out).read(n).decode() for n in zipfile.ZipFile(out).namelist() if n.endswith(".xhtml"))
     assert "<pre" not in html and "<p>" in html
+
+
+def test_rotated_spreads_are_left_whole(tmp_path):
+    from ebook_toolkit.pdf.converter import split_spreads
+    doc = pymupdf.open()
+    for s in range(4):
+        p = doc.new_page(width=H, height=2 * W)        # portrait in the file, shown landscape
+        p.set_rotation(270)
+        for side in (0, 1):
+            for j in range(5):
+                p.insert_text((60 + j * 22, 60 + side * W), "words on a rotated page", fontsize=11, rotate=270)
+    path = str(tmp_path / "rot.pdf"); doc.save(path)
+    out = split_spreads(path)
+    assert out is None or pymupdf.open(out).page_count == 4
