@@ -4,6 +4,7 @@ Only text nodes change; markup, ids and files are kept. Every change is logged.
 - page markers left by scanners: ``[[74]]``
 - spaced apostrophes: ``won ’ t`` -> ``won’t``, ``l ’ homme`` -> ``l’homme``
 - line-break hyphens followed by a space: ``cri- teria`` -> ``criteria``, ``par- dessus`` -> ``par-dessus``
+- minus signs used as hyphens: ``celui−ci`` -> ``celui-ci``
 - U+FFFD used throughout a book where an em-dash was lost: ``Mike� when`` -> ``Mike—when``
 """
 import collections
@@ -18,6 +19,7 @@ PAGE_MARK = re.compile(r"\s*\[\[\d{1,4}\]\]\s*")
 APOS_EN = re.compile(r"(?<=[^\W\d_]) ([’']) (?=(?:s|t|ll|re|ve|d|m)\b)")
 APOS_FR = re.compile(r"\b(qu|Qu|[ldjnmcstLDJNMCST])(?: ([’'])\s?|([’']) )(?=[^\W\d_])")
 HYPH = re.compile(r"\b([^\W\d_]{2,})- (?!(?:and|or|to|nor|et|ou|und|oder|bis)\b)([a-zà-ÿ]{2,})\b")
+MINUS = re.compile(r"(?<=[^\W\d_])\u2212(?=[^\W\d_])")
 CONT = re.compile(r"[^\W\d_](?:� ?)")
 
 
@@ -102,6 +104,9 @@ def polish(src, dst, dict_dir, lang, logf=None):
             t = APOS_FR.sub(lambda m: (note("apostrophe", m.group(0), m.group(1) + (m.group(2) or m.group(3))), m.group(1) + (m.group(2) or m.group(3)))[1], t)
         else:
             t = APOS_EN.sub(lambda m: (note("apostrophe", m.group(0), m.group(1)), m.group(1))[1], t)
+        if MINUS.search(t):
+            fixes["minus"] += len(MINUS.findall(t))
+            t = MINUS.sub("-", t)
         t = HYPH.sub(hyph, t)
         if dash_book and "�" in t:
             t = re.sub(r"(?<=\S)� ?", lambda m: (note("dash", m.group(0), "—"), "—")[1], t)

@@ -24,13 +24,13 @@ def test_polish_en(tmp_path, dict_dir):
 
 
 def test_polish_fr_and_dashes(tmp_path, dict_dir, capsys):
-    body = "<p>Il dit que l ’ homme et qu’ il était par- dessus tout.</p>" + "<p>Mike� when� and inside� yes.</p>" * 4
+    body = "<p>Il dit que l ’ homme et qu’ il était par- dessus tout, celui\u2212ci, 3 \u2212 2.</p>" + "<p>Mike� when� and inside� yes.</p>" * 4
     src = make_epub(str(tmp_path / "f.epub"), [("a.xhtml", body, ""), ("bad.xhtml", "<p>broken", "")])
     out = str(tmp_path / "g.epub")
     fx = polish(src, out, dict_dir, "fr")
     t = read_epub_text(out)
-    assert "l’homme" in t and "qu’il" in t and "par-dessus" in t and "Mike—when—and inside—yes." in t
-    assert fx["dash"] == 12
+    assert "l’homme" in t and "qu’il" in t and "par-dessus" in t and "Mike—when—and inside—yes." in t and "celui-ci, 3 \u2212 2" in t
+    assert fx["dash"] == 12 and fx["minus"] == 1
     cli(["polish", src, str(tmp_path / "h.epub"), "--lang", "fr", "--dict", dict_dir])
     assert "dash=12" in capsys.readouterr().out
 
