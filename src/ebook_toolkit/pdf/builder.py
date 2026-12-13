@@ -14,6 +14,8 @@ from .text import wordy
 
 SLUG = re.compile(r"\.indd\b|^\s*\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}(:\d{2})?\s*([AP]M)?\s*$")
 
+NOTE_MARK = re.compile(r"\s*([|?*†‡°¹²³⁴⁵⁶⁷⁸⁹]|\(?\d{1,3}[).]?\s)")
+
 
 class Builder:
     def __init__(self, doc, lang):
@@ -179,11 +181,32 @@ class Builder:
                 self.pright.append(collections.Counter(round(l["bbox"].x1) for l in bl).most_common(1)[0][0])
             else:
                 self.pleft.append(self.left); self.pright.append(self.right)
+        # scans: OCR blurs font sizes, so find the footnote block by its gap and its note markers
+        self.note_zone = {}
+        if self.scanned_doc:
+            for pno, (pg, lines) in enumerate(zip(doc, self.pages)):
+                ys = sorted((l for l in lines if abs(l["dir"][1]) <= 0.5), key=lambda l: l["bbox"].y0)
+                steps = sorted(b["bbox"].y0 - a["bbox"].y0 for a, b in zip(ys, ys[1:]) if 0 < b["bbox"].y0 - a["bbox"].y0 < 3 * self.body)
+                if len(steps) < 5:
+                    continue
+                pitch = steps[len(steps) // 2]
+                hh = pg.rect.height
+                for a, b in zip(ys, ys[1:]):
+                    if (b["bbox"].y0 > hh * 0.55 and b["bbox"].y0 - a["bbox"].y0 > 2.2 * pitch and b["size"] < self.body * 0.97
+                            and NOTE_MARK.match(b["text"]) and len(b["text"].split()) >= 2):
+                        self.note_zone[pno] = b["bbox"].y0 - 0.5
+                        break
 
     cur_pno = 0
 
+    def in_note_zone(self, l):
+        z = self.note_zone.get(self.cur_pno)
+        return z is not None and l["bbox"].y0 >= z and len(l["text"].split()) >= 2
+
     def is_furniture(self, l, h):
         t = l["text"].strip()
+        if self.in_note_zone(l):
+            return False
         if id(l) in self.edge_ids:
             return True
         if re.fullmatch(r"\d{1,3}", t) and (l["bbox"].x1 < self.pleft[self.cur_pno] - 1 or l["bbox"].x0 > self.pright[self.cur_pno] + 1 or l["size"] < self.body * 0.8):
@@ -285,7 +308,7 @@ class Builder:
 
     def is_note(self, l, h):
         if self.scanned_doc:
-            return l["size"] < self.body * 0.83 and l["bbox"].y0 > h * 0.7
+            return self.in_note_zone(l) or (l["size"] < self.body * 0.83 and l["bbox"].y0 > h * 0.7)
         return l["size"] < self.body * 0.85
 
     def note_right(self, pno, x0):
@@ -431,7 +454,7 @@ class Builder:
                 lvl = 0 if is_list else self.heading_level(l)
                 if not lvl and not is_cap and self.is_note(l, h):
                     lp = notes[-1] if notes else None
-                    if lp and lp["page"] == pno and not (lp["last"].endswith(TERMINAL) and not raw[:1].islower() and lp["x1"] < self.note_right(pno, lp["x0"]) - 15) and -2 <= l["bbox"].y0 - lp["y1"] < l["size"] * 0.9 \
+                    if lp and lp["page"] == pno and not (self.in_note_zone(l) and NOTE_MARK.match(raw)) and not (lp["last"].endswith(TERMINAL) and not raw[:1].islower() and lp["x1"] < self.note_right(pno, lp["x0"]) - 15) and -2 <= l["bbox"].y0 - lp["y1"] < l["size"] * 0.9 \
                             and l["bbox"].x0 < lp["x1"] and not (GLOSS.match(lp["last"]) and GLOSS.match(raw) and not lp["last"].endswith(("-", ","))):
                         lp["text"] = (lp["text"][:-1] + t) if re.search(r"\w[-\u00ad]$", lp["text"]) and raw[:1].islower() else lp["text"] + " " + t
                     else:

@@ -215,3 +215,22 @@ def test_two_page_spreads_are_split(tmp_path, dict_dir):
 def test_portrait_pdf_is_not_split(tmp_path, features_pdf):
     from ebook_toolkit.pdf.converter import split_spreads
     assert split_spreads(features_pdf) is None
+
+
+def test_scanned_notes_found_by_gap_and_marker(tmp_path, dict_dir):
+    """OCR'd notes barely smaller than the text, numbered '|' or '?', at the foot of a page the sentence runs across."""
+    from conftest import PARA, _lines, make_scanned_pdf
+    pdf = make_scanned_pdf(str(tmp_path / "s.pdf"), pages=3)
+    d = pymupdf.open(pdf)
+    for pno in range(3):
+        d[pno].insert_text((60, 530), "| Miklos Molnar wrote the first note on this page.", fontsize=10.2, render_mode=3)
+        d[pno].insert_text((60, 544), "? Ibidem, p. 81.", fontsize=10.2, render_mode=3)
+    d.save(str(tmp_path / "n.pdf"))
+    out = str(tmp_path / "n.epub")
+    convert(str(tmp_path / "n.pdf"), out, "S", "A", "en")
+    import zipfile
+    html = " ".join(zipfile.ZipFile(out).read(n).decode() for n in zipfile.ZipFile(out).namelist() if n.endswith(".xhtml"))
+    assert html.count('<p class="note">| Miklos Molnar') == 3 and html.count('<p class="note">? Ibidem, p. 81.</p>') == 3
+    lines = _lines(PARA * 4)
+    txt = " ".join(re.sub(r"<p class=\"note\">.*?</p>", "", html).split())
+    assert f"{lines[17]} {lines[18]}" in re.sub(r"<[^>]+>", "", txt)   # the sentence runs on across the page break
