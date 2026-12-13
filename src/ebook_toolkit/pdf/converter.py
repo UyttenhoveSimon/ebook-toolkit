@@ -4,7 +4,9 @@
     convert("in.pdf", "out.epub", title="T", author="A", lang="fr")
 """
 import argparse
+import os
 import re
+import tempfile
 
 import pymupdf
 
@@ -12,8 +14,53 @@ from .builder import Builder
 from .writer import write_epub
 
 
+def spread_gutter(page):
+    """x of the gutter when a landscape page holds two book pages side by side, else None."""
+    w, h = page.rect.width, page.rect.height
+    if w < h * 1.15:
+        return None
+    lines = [l["bbox"] for b in page.get_text("dict", flags=0)["blocks"] if b["type"] == 0 for l in b["lines"]
+             if abs(l["dir"][1]) < 0.2 and len("".join(s["text"] for s in l["spans"]).strip()) > 3]
+    left = [r for r in lines if r[2] < w / 2]
+    right = [r for r in lines if r[0] > w / 2]
+    if len(left) < 3 or len(right) < 3 or len(lines) - len(left) - len(right) > 0.05 * len(lines):
+        return None
+    return (max(r[2] for r in left) + min(r[0] for r in right)) / 2
+
+
+def split_spreads(pdf):
+    """Path of a copy of PDF with two-page spreads split into single pages (and the page map), or None."""
+    src = pymupdf.open(pdf)
+    gut = [spread_gutter(p) for p in src]
+    text_pages = sum(1 for p in src if p.get_text("text").strip())
+    if sum(g is not None for g in gut) < max(3, 0.3 * text_pages):
+        return None
+    out, first = pymupdf.open(), []
+    for pno, p in enumerate(src):
+        first.append(len(out))
+        w, h = p.rect.width, p.rect.height
+        g = gut[pno] if gut[pno] is not None else (w / 2 if w >= h * 1.15 else None)
+        for clip in ((pymupdf.Rect(0, 0, g, h), pymupdf.Rect(g, 0, w, h)) if g else (None,)):
+            out.insert_pdf(src, from_page=pno, to_page=pno)
+            if clip:
+                out[-1].set_cropbox(clip + (p.cropbox.x0, p.cropbox.y0, p.cropbox.x0, p.cropbox.y0))
+    out.set_toc([[lvl, t, first[pg - 1] + 1 if 1 <= pg <= len(first) else pg] for lvl, t, pg, *_ in src.get_toc(simple=False)])
+    fd, path = tempfile.mkstemp(suffix=".pdf"); os.close(fd)
+    out.save(path)
+    return path
+
+
 def convert(pdf, out, title, author, lang="en"):
     """Convert one PDF into an EPUB 3 file; returns a small stats dict."""
+    split = split_spreads(pdf)
+    try:
+        return _convert(split or pdf, out, title, author, lang)
+    finally:
+        if split:
+            os.remove(split)
+
+
+def _convert(pdf, out, title, author, lang):
     doc = pymupdf.open(pdf)
     b = Builder(doc, lang)
     b.analyse()

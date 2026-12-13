@@ -169,3 +169,49 @@ def test_builder_units(tmp_path, dict_dir):
     assert Builder.head_key("xii Preface") == "preface"
     b.lang = "xx"
     assert b.ocr_text("unchanged text") == "unchanged text"         # no dictionary for this language
+
+
+def test_page_number_above_printer_slug(tmp_path, dict_dir):
+    doc = pymupdf.open()
+    L = body_lines(120)
+    for k in range(6):
+        p = doc.new_page(width=W, height=H)
+        for j, l in enumerate(L[k * 20:(k + 1) * 20]):
+            p.insert_text((60, 60 + j * 22), l, fontsize=11)
+        p.insert_text((205, 535), str(k + 40), fontsize=11)                      # page number at 89 % of the height
+        p.insert_text((20, 590), f"Book EP3.indd   {k + 40}", fontsize=5)        # printer's slug below it
+        p.insert_text((330, 590), "21/09/2016   17:36", fontsize=5)
+    path = str(tmp_path / "slug.pdf"); doc.save(path)
+    out = str(tmp_path / "slug.epub")
+    convert(path, out, "S", "A", "en")
+    txt = " ".join(read_epub_text(out).split())
+    assert not re.search(r"\b4[0-5]\b", txt) and "indd" not in txt and "17:36" not in txt
+
+
+def test_two_page_spreads_are_split(tmp_path, dict_dir):
+    doc = pymupdf.open()
+    import random
+    rnd = random.Random(7)
+    words = BODY.split()
+    L = [" ".join(rnd.choice(words) for _ in range(10)) for _ in range(96)]
+    k = 0
+    for s in range(4):
+        p = doc.new_page(width=2 * W, height=H)
+        for side in (0, 1):
+            for j in range(12):
+                p.insert_text((60 + side * W, 60 + j * 22), L[k], fontsize=11); k += 1
+            p.insert_text((205 + side * W, 560), str(2 * s + side + 10), fontsize=9)
+    doc.set_toc([[1, "Start", 1], [1, "Middle", 3]])
+    path = str(tmp_path / "spread.pdf"); doc.save(path)
+    from ebook_toolkit.pdf.converter import split_spreads
+    split = split_spreads(path)
+    assert pymupdf.open(split).page_count == 8 and pymupdf.open(split).get_toc()[1][2] == 5
+    out = str(tmp_path / "spread.epub")
+    convert(path, out, "S", "A", "en")
+    txt = " ".join(read_epub_text(out).split())
+    assert " ".join(L) in txt                      # left page, then right page, never interleaved
+
+
+def test_portrait_pdf_is_not_split(tmp_path, features_pdf):
+    from ebook_toolkit.pdf.converter import split_spreads
+    assert split_spreads(features_pdf) is None
