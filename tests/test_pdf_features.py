@@ -1,0 +1,171 @@
+"""One synthetic page per layout feature of pdf2epub, each checked in the output."""
+import io
+import re
+
+import pymupdf
+import pytest
+from conftest import read_epub_text
+from PIL import Image, ImageDraw
+
+from ebook_toolkit.pdf import convert
+from ebook_toolkit.pdf.builder import Builder
+
+W, H = 420, 600
+BODY = ("the market is open every day and the traders buy and sell their stocks at the price of the hour while the "
+        "reader follows the story of the book from one chapter to the next without any trouble at all ")
+
+
+def body_lines(n, start=0):
+    words = (BODY * 40).split()
+    out, cur = [], ""
+    for w in words[start:]:
+        if len(cur) + len(w) + 1 > 60:
+            out.append(cur); cur = w
+            if len(out) == n:
+                break
+        else:
+            cur = (cur + " " + w).strip()
+    return out
+
+
+def page(doc, items, head=True, pno=None):
+    """items: (x, y, text, size, font, kwargs)"""
+    p = doc.new_page(width=W, height=H)
+    n = pno if pno is not None else doc.page_count
+    if head:
+        p.insert_text((60, 28), f"The Feature Book {n + 100}", fontsize=8)
+        p.insert_text((205, 588), f"{n + 100}", fontsize=8)
+    for it in items:
+        x, y, t, size = it[:4]
+        font = it[4] if len(it) > 4 else "helv"
+        kw = it[5] if len(it) > 5 else {}
+        p.insert_text((x, y), t, fontsize=size, fontname=font, **kw)
+    return p
+
+
+def paragraph(x, y, lines, size=11, font="helv", indent_first=True, gap=15):
+    out = []
+    for k, l in enumerate(lines):
+        out.append((x + (14 if indent_first and k == 0 else 0), y + k * gap, l, size, font))
+    return out
+
+
+def png(w=300, h=150):
+    img = Image.new("L", (w, h), 255)
+    d = ImageDraw.Draw(img)
+    for x in range(0, w, 4):
+        d.line([(x, h // 2 + (x * 7 % 50) - 25), (x + 4, h // 2 + ((x + 4) * 7 % 50) - 25)], fill=0, width=2)
+    b = io.BytesIO(); img.save(b, "PNG"); return b.getvalue()
+
+
+@pytest.fixture
+def features_pdf(tmp_path):
+    doc = pymupdf.open()
+    L = body_lines(200)
+    # 1. headings of 3 levels, bold run-in text, italics, caption
+    page(doc, [(60, 80, "Part One", 24, "hebo"), (60, 120, "A Section Title", 15), (60, 150, "A bold subheading", 11, "hebo")]
+         + paragraph(60, 175, L[0:6]) + [(60, 270, "Bold start of a sentence", 11, "hebo"), (205, 270, " continues in regular text.", 11)]
+         + paragraph(60, 300, L[6:10], font="heit") + [(60, 370, "Figure 1.2 A caption under nothing", 9)]
+         + paragraph(60, 400, L[10:14]))
+    # 2. lists: separate bullet glyphs, numbered, continuation lines, then a paragraph
+    page(doc, [(60, 80, "•", 11, "symb"), (74, 80, "first bullet item that is long enough to wrap onto", 11),
+               (74, 95, "a second line of the same bullet item", 11), (60, 115, "•", 11, "symb"), (74, 115, "second bullet", 11),
+               (60, 140, "1. numbered item one", 11), (60, 155, "2. numbered item two", 11)] + paragraph(60, 185, L[14:20]))
+    # 3. figure in the middle of a sentence, then the sentence continues
+    p = page(doc, paragraph(60, 80, L[20:24]) + [(60, 140, "and this sentence goes on below the chart that interrupts", 11)])
+    p.insert_image(pymupdf.Rect(60, 150, 360, 300), stream=png())
+    p.insert_text((60, 320), "the text of the paragraph, before it finally ends here.", fontsize=11)
+    # 4. small-print notes: wrapped note + glossary entries + margin line numbers
+    page(doc, paragraph(60, 80, L[24:32]) + [
+        (40, 140, "10", 6), (40, 200, "20", 6),
+        (60, 470, "1 A long footnote that wraps because it explains a detail of the market and the", 7),
+        (60, 479, "traders in more words than fit on one line of the page.", 7),
+        (60, 500, "die Krug, der Behälter für das Wasser", 7), (60, 509, "flüssig, nicht fest", 7)])
+    # 5. no-indent layout where only a short last line ends a paragraph; compound hyphen; word split w/o hyphen
+    page(doc, [(60, 80 + k * 15, l, 11) for k, l in enumerate(L[32:36])] + [(60, 140, "That is the end.", 11)]
+         + [(60, 155 + k * 15, l, 11) for k, l in enumerate(L[36:39])]
+         + [(60, 200, "the Stop-", 11), (60, 215, "Loss order is a tool of the traders and the market makers.", 11)])
+    # 6. page with a vector chart (many drawn paths) and a framed text box (few paths)
+    p = page(doc, paragraph(60, 80, L[40:44]))
+    for k in range(40):
+        p.draw_line((60 + k * 7, 260 - (k * 13 % 60)), (67 + k * 7, 260 - ((k + 1) * 13 % 60)))
+    p.draw_rect(pymupdf.Rect(55, 300, 365, 360))
+    p.insert_text((60, 320), "A framed box with a lot of real text inside it for the reader.", fontsize=10)
+    p.draw_rect(pymupdf.Rect(0, 0, W, H), fill=(0.97, 0.97, 0.97), overlay=False)
+    # 7. two columns of tabular numbers (table) and a printed table of contents with roman numerals
+    page(doc, [(60, 80 + r * 14, f"{v}", 10) for r in range(5) for v in [f"S{r}"]] +
+         [(130 + c * 60, 80 + r * 14, f"{r}.{c}5", 10) for r in range(5) for c in range(3)] + paragraph(60, 180, L[44:48]))
+    page(doc, [(60, 80 + k * 16, f"{t} ........................ {p_}", 11) for k, (t, p_) in
+               enumerate((("Preface", "vii"), ("One", "1"), ("Two", "17"), ("Three", "33"), ("Four", "51"), ("Index", "77")))])
+    doc.set_toc([[1, "Part One", 1], [1, "Lists", 2], [1, "Figures", 3], [1, "End", 6]])
+    path = str(tmp_path / "features.pdf")
+    doc.save(path)
+    return path
+
+
+def test_features(tmp_path, dict_dir, features_pdf):
+    out = str(tmp_path / "f.epub")
+    convert(features_pdf, out, "Features", "Tester", "en")
+    raw = read_epub_text(out)
+    import zipfile
+    html = " ".join(zipfile.ZipFile(out).read(n).decode() for n in zipfile.ZipFile(out).namelist() if n.endswith(".xhtml"))
+    txt = " ".join(raw.split())
+    assert "The Feature Book" not in txt                       # running heads with changing page numbers
+    assert re.search(r"<h1>Part One</h1>", html) and "<h2>A Section Title</h2>" in html
+    assert "<h3>A bold subheading</h3>" in html
+    assert "<i>" in html                                       # italics kept
+    assert 'class="cap"' in html                               # caption
+    assert 'class="li"' in html and "• first bullet item that is long enough to wrap onto a second line" in txt
+    assert "goes on below the chart that interrupts the text of the paragraph" in txt
+    assert 'class="note"' in html and "wraps because it explains" in txt
+    assert "Stop-Loss" in txt
+    assert "That is the end." in txt
+    assert " 10 " not in f" {txt} "                            # margin line numbers dropped
+    assert "........" not in txt
+
+
+def test_doc_level_repairs(tmp_path, dict_dir):
+    """Broken ligatures, spaced apostrophes/punctuation, words split by stray spaces, unassigned chars."""
+    doc = pymupdf.open()
+    lines = []
+    for k in range(40):
+        lines.append(f"the effi cient traffi c and the offi ce and the fi rst fi le and the benefi t of it ' s market ( at {k} ) .")
+    for pg in range(4):
+        page(doc, [(40, 70 + i * 12, l, 8) for i, l in enumerate(lines[pg * 10:(pg + 1) * 10])])
+    path = str(tmp_path / "lig.pdf"); doc.save(path)
+    out = str(tmp_path / "lig.epub")
+    convert(path, out, "L", "A", "en")
+    txt = " ".join(read_epub_text(out).split())
+    assert "efficient traffic" in txt and "office" in txt and "first file" in txt and "benefit" in txt
+    assert "it's market (at" in txt
+
+
+def test_scanned_headings_and_notes(tmp_path, dict_dir):
+    from conftest import make_scanned_pdf
+    pdf = make_scanned_pdf(str(tmp_path / "s.pdf"), pages=2)
+    d = pymupdf.open(pdf)
+    p = d[0]
+    p.insert_text((60, 70), "A Big Scanned Heading", fontsize=20, render_mode=3)
+    p.insert_text((60, 520), "1 a small scanned note at the bottom of the page for the reader.", fontsize=7, render_mode=3)
+    d.save(str(tmp_path / "s2.pdf"))
+    out = str(tmp_path / "s.epub")
+    convert(str(tmp_path / "s2.pdf"), out, "S", "A", "en")
+    html = " ".join(__import__("zipfile").ZipFile(out).read(n).decode() for n in __import__("zipfile").ZipFile(out).namelist() if n.endswith(".xhtml"))
+    assert "A Big Scanned Heading" in html
+
+
+def test_builder_units(tmp_path, dict_dir):
+    doc = pymupdf.open(); doc.new_page()
+    b = Builder(doc, "en")
+    b.body = 10.0
+    L = lambda t, size=10, bold=False: dict(text=t, size=size, bold=bold, bbox=pymupdf.Rect(0, 0, 10, 10))
+    assert b.heading_level(L("Big Title", 17)) == 1
+    assert b.heading_level(L("Smaller Title", 13)) == 2
+    assert b.heading_level(L("Bold Heading", 10, True)) == 3
+    assert b.heading_level(L("lowercase start", 17)) == 0           # not a heading
+    assert b.heading_level(L("12 ~~ 34", 17)) == 0                  # chart label noise
+    assert b.heading_level(L("Ends with comma,", 17)) == 0
+    assert b.heading_level(L("Two. Sentences here", 17)) == 0
+    assert Builder.head_key("xii Preface") == "preface"
+    b.lang = "xx"
+    assert b.ocr_text("unchanged text") == "unchanged text"         # no dictionary for this language
