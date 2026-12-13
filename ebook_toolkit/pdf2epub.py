@@ -80,15 +80,12 @@ def merge_baseline(lines):
     """Re-join fragments the PDF stored separately on one baseline (drop caps, line-end words)."""
     hz = [l for l in lines if abs(l["dir"][1]) <= 0.5]
     alive = {id(l): True for l in lines}
-    buckets = collections.defaultdict(list)
-    for l in sorted(hz, key=lambda l: l["bbox"].x0):
-        buckets[int((l["bbox"].y0 + l["bbox"].y1) / 8)].append(l)
-    for l in sorted(hz, key=lambda l: l["bbox"].x0):
+    # sort once: a merged line keeps the x0 of its left part, so the order never changes while merging
+    order = sorted(hz, key=lambda l: l["bbox"].x0)
+    for l in order:
         if not alive[id(l)]:
             continue
-        kb = int((l["bbox"].y0 + l["bbox"].y1) / 8)
-        near = [o for k in range(kb - 3, kb + 4) for o in buckets.get(k, ())]
-        for o in sorted(near, key=lambda o: o["bbox"].x0):
+        for o in order:
             if o is l or not alive[id(o)] or not alive[id(l)]:
                 continue
             a, b = (l, o) if l["bbox"].x0 <= o["bbox"].x0 else (o, l)
