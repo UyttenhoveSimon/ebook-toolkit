@@ -244,13 +244,16 @@ def test_bracketed_page_numbers_in_running_heads(tmp_path, dict_dir):
         num = ["vii", "viii", "ix"][k] if k < 3 else str(k)
         head = f"[{num}] F O R E W O R D" if k % 2 == 0 else f"T H E B O O K [{num}]"
         p.insert_text((60, 58), head, fontsize=8)                       # ends just below the 9 % band
+        if k == 4:
+            p.insert_text((60, 570), "document that yields help, as shown by Fama and French [1988]", fontsize=11)
         for j, l in enumerate(L[k * 20:(k + 1) * 20]):
             p.insert_text((60, 90 + j * 22), l, fontsize=11)
     path = str(tmp_path / "br.pdf"); doc.save(path)
     out = str(tmp_path / "br.epub")
     convert(path, out, "B", "A", "en")
     txt = " ".join(read_epub_text(out).split())
-    assert "F O R E W O R D" not in txt and "T H E B O O K" not in txt and "[" not in txt
+    assert "F O R E W O R D" not in txt and "T H E B O O K" not in txt and "[" not in txt.replace("[1988]", "")
+    assert "Fama and French [1988]" in txt                           # a citation at the foot of a page is text
 
 
 def test_spread_split_never_cuts_a_line(tmp_path, dict_dir):

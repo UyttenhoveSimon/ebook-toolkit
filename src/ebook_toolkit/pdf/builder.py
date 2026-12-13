@@ -222,7 +222,7 @@ class Builder:
         if re.fullmatch(r"[\divxlcIVXLC\-–—. ]{1,10}", t):
             return True
         # "228 PART 5: Title" / "Title 229" / "viii Preface: ..." running heads
-        if re.match(r"^\[?(\d{1,4}|[ivxlc]{1,7})\]?\s+\S", t, re.I) or re.search(r"\S\s+\[?(\d{1,4}|[ivxlc]{1,7})\]?$", t, re.I):
+        if re.match(r"^(\d{1,4}|[ivxlc]{1,7})\s+\S", t, re.I) or re.search(r"\S\s+(\d{1,4}|[ivxlc]{1,7})$", t, re.I):
             if len(t) < 120 and not t.endswith(".") or len(t) < 70:
                 return True
         return False
