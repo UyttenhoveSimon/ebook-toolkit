@@ -14,7 +14,7 @@ import unicodedata
 from concurrent.futures import ProcessPoolExecutor
 
 from ..epub.reader import spine_text
-from ..util.dicts import dict_dir
+from ..util.dicts import dict_dir, system_words
 
 D = dict_dir()  # overridden by the CLI
 
@@ -39,8 +39,8 @@ def load_dicts():
                 if c.isdigit() and int(c) >= 3:
                     s.add(unicodedata.normalize("NFC", w.lower()))
         dic[lang] = s
-    if os.path.exists("/usr/share/dict/words"):
-        dic["en"] |= {w.strip().lower() for w in open("/usr/share/dict/words")}
+    if system_words():
+        dic["en"] |= {w.strip().lower() for w in open(system_words())}
     return dic
 
 

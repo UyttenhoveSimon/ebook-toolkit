@@ -10,3 +10,9 @@ def dict_dir():
     if os.path.isdir("dict"):
         return os.path.abspath("dict")
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "dict")
+
+
+def system_words():
+    """Path of the system English word list (``EBOOK_TOOLKIT_SYSTEM_WORDS``, empty to disable), or None."""
+    p = os.environ.get("EBOOK_TOOLKIT_SYSTEM_WORDS", "/usr/share/dict/words")
+    return p if p and os.path.exists(p) else None

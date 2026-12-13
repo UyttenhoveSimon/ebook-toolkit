@@ -21,7 +21,7 @@ WORDS_EN = ("the of and to in a is was it that for with as his on be at by this 
             "office benefit people because however between before after during should would could their there "
             "these those where which while about other into over under again further then once here when why "
             "how all any both each few more most some such only own same than too very can will just don "
-            "college students effective really unparalleled realistically cornwallis rudimentary investment "
+            "college students effective really unparalleled realistically cornwallis rudimentary investment fortunate "
             "majority important journalism advertising").split()
 WORDS_FR = ("le la les de des et est un une que qui dans en du pour pas au sur il elle ne se plus par "
             "temps était avait été autre comme tout tous livre chapitre page monde homme femme jour nuit "
@@ -37,6 +37,7 @@ def dict_dir(tmp_path_factory):
             for i, w in enumerate(words):
                 f.write(f"{w} {100000 - i * 10}\n")
     os.environ["EBOOK_TOOLKIT_DICT"] = str(d)
+    os.environ["EBOOK_TOOLKIT_SYSTEM_WORDS"] = ""  # hermetic: same results with or without /usr/share/dict
     return str(d)
 
 

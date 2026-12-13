@@ -9,13 +9,14 @@ usage: reflow.py in.epub out.epub DICTDIR LANG LOG
 Everything it changes is written to LOG so it can be reviewed.
 """
 import collections
-import os
 import posixpath
 import re
 import urllib.parse
 import zipfile
 
 from lxml import etree
+
+from ..util.dicts import system_words
 
 
 def reflow(src, dst, D, LANG, LOGF):
@@ -30,8 +31,8 @@ def reflow(src, dst, D, LANG, LOGF):
             w, _, c = line.rstrip().rpartition(" ")
             if c.isdigit() and int(c) >= 3:
                 dic.add(w.lower()); freq[w.lower()] = int(c)
-    if LANG == "en" and os.path.exists("/usr/share/dict/words"):
-        dic |= {w.strip().lower() for w in open("/usr/share/dict/words")}
+    if LANG == "en" and system_words():
+        dic |= {w.strip().lower() for w in open(system_words())}
 
     z = zipfile.ZipFile(src)
     files = {n: z.read(n) for n in z.namelist() if not n.endswith("/")}
