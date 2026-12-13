@@ -27,6 +27,7 @@ class Builder:
         doc = self.doc
         self.pages = []
         sizes = collections.Counter()
+        prose = collections.Counter()
         tops = collections.Counter()
         extracted = {}
         if len(doc) >= 40 and doc.name and os.path.exists(doc.name) and os.environ.get("EBOOK_TOOLKIT_JOBS", "") != "1":
@@ -46,8 +47,13 @@ class Builder:
             h = p.rect.height
             for l in lines:
                 sizes[l["size"]] += len(l["text"])
+                if not l.get("mono"):
+                    prose[l["size"]] += len(l["text"])
                 if l["bbox"].y1 < h * 0.09 or l["bbox"].y0 > h * 0.91:
                     tops[norm_key(l["text"])] += 1
+        # body size from the prose: code listings in a smaller monospace face must not set it
+        if prose and sum(prose.values()) >= 0.2 * sum(sizes.values()):
+            sizes = prose
         self.body = sizes.most_common(1)[0][0] if sizes else 10
         nsc = 0
         for p in doc:
@@ -182,6 +188,9 @@ class Builder:
                 self.pright.append(collections.Counter(round(l["bbox"].x1) for l in bl).most_common(1)[0][0])
             else:
                 self.pleft.append(self.left); self.pright.append(self.right)
+        # code listings: monospace lines, unless the whole book is set in a typewriter face
+        nlines = sum(len(lines) for lines in self.pages)
+        self.code_ok = not self.scanned_doc and sum(1 for lines in self.pages for l in lines if l.get("mono")) < 0.8 * max(1, nlines)
         # scans: OCR blurs font sizes, so find the footnote block by its gap and its note markers
         self.note_zone = {}
         if self.scanned_doc:
@@ -307,6 +316,22 @@ class Builder:
         # never touch words glued to digits or inside URLs
         return re.sub(r"(?<![\w/@.])[^\W\d_]+(?![\w/@])", sub, text)
 
+    @staticmethod
+    def code_block(lines):
+        """<pre> from monospace lines: indentation from x, blank lines from vertical gaps."""
+        cw = sorted(w / len(t) for _, _, _, w, _, t in lines if len(t) >= 6) or [lines[0][4] * 0.6]
+        cw = cw[len(cw) // 2]
+        left = min(x for _, x, _, _, _, _ in lines)
+        steps = sorted(b[2] - a[2] for a, b in zip(lines, lines[1:]) if a[0] == b[0] and b[2] > a[2])
+        pitch = steps[len(steps) // 4] if steps else 0  # lower quartile: blank lines double many steps
+        out, last = [], None
+        for pno, x, y, _, _, t in lines:
+            if last and pitch and last[0] == pno and y - last[1] > 1.6 * pitch:
+                out.extend([""] * min(2, round((y - last[1]) / pitch) - 1))
+            out.append(" " * max(0, round((x - left) / cw)) + t)
+            last = (pno, y)
+        return '<pre class="code">' + html.escape("\n".join(out)) + "</pre>"
+
     def is_note(self, l, h):
         if self.scanned_doc:
             return self.in_note_zone(l) or (l["size"] < self.body * 0.83 and l["bbox"].y0 > h * 0.7)
@@ -379,6 +404,9 @@ class Builder:
 
         def flush():
             nonlocal para, prev
+            if para and para.get("code"):
+                cur.append(self.code_block(para["lines"]))
+                para = None
             if para:
                 para["text"] = re.sub(r"([^\W\d_]{2,})[-\u00ad] ([a-zà-ÿ]{2,})", unhyph, para["text"])
                 if self.scanned_doc:
@@ -427,7 +455,7 @@ class Builder:
                     if name is None:
                         continue
                     figtag = f'<div class="fig"><img src="images/{name}" alt=""/></div>'
-                    if para is not None and not para["cls"] and not re.sub(r"<[^>]+>", "", para["text"]).rstrip().endswith(TERMINAL):
+                    if para is not None and not para.get("code") and not para["cls"] and not re.sub(r"<[^>]+>", "", para["text"]).rstrip().endswith(TERMINAL):
                         pending_figs.append(figtag)  # sentence continues after the figure: place figure after the paragraph
                         continue
                     flush()
@@ -449,6 +477,15 @@ class Builder:
                     cur.append(f'<p class="toc">{html.escape(raw)}</p>')
                     prev = None
                     continue
+                if l.get("mono") and self.code_ok and not is_cap:
+                    if not (para and para.get("code")):
+                        flush()
+                        para = dict(code=True, lines=[])
+                    para["lines"].append((pno, l["bbox"].x0, l["bbox"].y0, l["bbox"].width, l["size"], raw))
+                    prev = None
+                    continue
+                if para and para.get("code"):
+                    flush()
                 t = html.escape(raw)
                 if l["ital"] and not l["bold"]:
                     t = f"<i>{t}</i>"

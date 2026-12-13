@@ -109,6 +109,7 @@ def merge_baseline(lines):
             a["sp1"] = b["sp1"]
             for k in ("size", "bold", "ital", "block"):
                 a[k] = main[k]
+            a["mono"] = bool(a.get("mono") and b.get("mono"))
             alive[id(b)] = False
             if b is l:  # pragma: no cover - l is the leftmost part of its row; only happens after a bbox grew
                 break
@@ -127,6 +128,9 @@ def merge_dropcaps(lines):
             t["text"] = c["text"] + t["text"]
             c["text"] = ""
     return [l for l in lines if l["text"]]
+
+
+MONOFONT = re.compile(r"Mono|Courier|Consol|Code|Anonymous|Menlo|Inconsolata|Typewriter|LetterGothic|Lucida ?Console|DejaVuSansM", re.I)
 
 
 def page_lines(page):
@@ -150,10 +154,11 @@ def page_lines(page):
             text = re.sub(r"^[■□▪●◆♦➢➤✓✔·∙◦‣]\s*", "• ", text)
             size = max(s["size"] for s in spans)
             spans = [s for s in spans if not SYMFONT.search(s["font"])] or spans
+            mono = all((s["flags"] & 8 or MONOFONT.search(s["font"])) for s in spans)
             bold = all(("Bold" in s["font"] or s["flags"] & 16) for s in spans)
             ital = all(("Italic" in s["font"] or s["flags"] & 2) for s in spans)
             out.append(dict(text=text, bbox=pymupdf.Rect(ln["bbox"]), size=round(size, 1),
-                            bold=bold, ital=ital, block=id(b), dir=tuple(ln.get("dir", (1, 0))),
+                            bold=bold, ital=ital, mono=bool(mono), block=id(b), dir=tuple(ln.get("dir", (1, 0))),
                             sp0="".join(s["text"] for s in ln["spans"])[:1].isspace(),
                             sp1="".join(s["text"] for s in ln["spans"])[-1:].isspace()))
     out = merge_baseline(out)

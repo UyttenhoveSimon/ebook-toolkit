@@ -9,7 +9,7 @@ CSS = """body{margin:0 2%;font-family:serif;line-height:1.35}
 p{margin:0;text-indent:1.2em;text-align:justify}
 h1,h2,h3{text-align:left;page-break-after:avoid;margin:1.2em 0 .5em}
 h1{font-size:1.5em}h2{font-size:1.25em}h3{font-size:1.05em}
-h1+p,h2+p,h3+p,div.fig+p{text-indent:0}\np.cap{text-indent:0;text-align:center;font-size:.85em;margin:.2em 0 .8em}\np.note{text-indent:0;text-align:left;font-size:.8em;margin:.15em 0 .15em 1em}\np.toc{text-indent:0;text-align:left;margin:.1em 0}\np.li{text-indent:-1em;margin:.15em 0 .15em 1.4em;text-align:justify}
+h1+p,h2+p,h3+p,div.fig+p{text-indent:0}\np.cap{text-indent:0;text-align:center;font-size:.85em;margin:.2em 0 .8em}\np.note{text-indent:0;text-align:left;font-size:.8em;margin:.15em 0 .15em 1em}\np.toc{text-indent:0;text-align:left;margin:.1em 0}\np.li{text-indent:-1em;margin:.15em 0 .15em 1.4em;text-align:justify}\npre.code{font-family:monospace;font-size:.8em;white-space:pre-wrap;text-align:left;margin:.6em 0;padding-left:.5em;border-left:2px solid #999}
 div.fig{margin:.8em 0;text-align:center;page-break-inside:avoid}
 div.fig img{max-width:100%;height:auto}
 """

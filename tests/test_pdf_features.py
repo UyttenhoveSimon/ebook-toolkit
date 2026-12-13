@@ -276,3 +276,50 @@ def test_spread_split_never_cuts_a_line(tmp_path, dict_dir):
     assert split.page_count == 8
     assert "Sixteenth printing in the month of April 2001" in split[0].get_text().replace("\n", " ")
     assert split[6].get_text().strip().startswith("Sixteenth")        # blank left page: only the long line
+
+
+def test_code_listings_keep_indentation(tmp_path, dict_dir):
+    from ebook_toolkit.epub.rebuild import rebuild
+    code = ["class Encoder(Module):", None, "  def forward(self, x):", "    x = self.rnn(x)", None, "    return x"]
+    doc = pymupdf.open()
+    L = body_lines(60)
+    for k in range(3):
+        p = doc.new_page(width=W, height=H)
+        y = 60
+        for l in L[k * 12:k * 12 + 8]:
+            p.insert_text((60, y), l, fontsize=11); y += 15
+        y += 10
+        for n, c in enumerate(code, 1):
+            p.insert_text((40, y), str(n), fontsize=8, fontname="cour")                  # line-number gutter
+            if c:
+                p.insert_text((60 + 6 * (len(c) - len(c.lstrip())), y), c.strip(), fontsize=10, fontname="cour")
+            y += 14
+        y += 10
+        for l in L[k * 12 + 8:k * 12 + 12]:
+            p.insert_text((60, y), l, fontsize=11); y += 15
+    path = str(tmp_path / "code.pdf"); doc.save(path)
+    out = str(tmp_path / "code.epub")
+    st = convert(path, out, "C", "A", "en")
+    assert st["body"] == 11
+    import zipfile
+    html = "".join(zipfile.ZipFile(out).read(n).decode() for n in zipfile.ZipFile(out).namelist() if n.endswith(".xhtml"))
+    listing = "class Encoder(Module):\n\n  def forward(self, x):\n    x = self.rnn(x)\n\n    return x"
+    assert html.count(f'<pre class="code">{listing}</pre>') == 3
+    rb = str(tmp_path / "code_rb.epub"); rebuild(out, rb)
+    html2 = "".join(zipfile.ZipFile(rb).read(n).decode() for n in zipfile.ZipFile(rb).namelist() if n.endswith(".xhtml"))
+    assert html2.count(listing) == 3
+
+
+def test_typewritten_book_is_not_one_code_block(tmp_path, dict_dir):
+    doc = pymupdf.open()
+    L = body_lines(60)
+    for k in range(3):
+        p = doc.new_page(width=W, height=H)
+        for j, l in enumerate(L[k * 20:(k + 1) * 20]):
+            p.insert_text((60, 60 + j * 22), l, fontsize=10, fontname="cour")
+    path = str(tmp_path / "tw.pdf"); doc.save(path)
+    out = str(tmp_path / "tw.epub")
+    convert(path, out, "T", "A", "en")
+    import zipfile
+    html = "".join(zipfile.ZipFile(out).read(n).decode() for n in zipfile.ZipFile(out).namelist() if n.endswith(".xhtml"))
+    assert "<pre" not in html and "<p>" in html
