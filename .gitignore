@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+dict/
+tessdata_best/
+*.epub
+*.pdf
+out/
