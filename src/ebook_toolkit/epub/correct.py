@@ -3,7 +3,8 @@
 The corrections file is JSON: a list whose items are either
 - ``["old paragraph text", "new paragraph text"]``: a block (p, li, h1-h6, dd, dt, td, blockquote, div without
   block children) whose whitespace-normalised text equals the old text gets the new text; or
-- ``{"find": "...", "replace": "...", "count": 1}``: a substring replaced inside single text nodes.
+- ``{"find": "...", "replace": "...", "count": 1}``: a substring replaced inside single text nodes
+  (``"word": true`` restricts it to whole words).
 
 Every correction must apply exactly as expected (a block pair at least once, a find/replace ``count`` times,
 default 1), otherwise nothing is written and the mismatches are reported. Every change is logged.
@@ -83,10 +84,16 @@ def correct(src, dst, corrections, logf=None):
                         continue
                     v = getattr(el, attr)
                     if v and c["find"] in v:
-                        hits[k] += v.count(c["find"])
-                        setattr(el, attr, v.replace(c["find"], c["replace"]))
-                        changed = True
-                        log.append(f"FIND\t{c['find']}\t{c['replace']}")
+                        if c.get("word"):
+                            rx = re.compile(rf"(?<![\w’'-]){re.escape(c['find'])}(?![\w’'-])")
+                            nv, n_ = rx.subn(lambda m, r=c["replace"]: r, v)
+                        else:
+                            nv, n_ = v.replace(c["find"], c["replace"]), v.count(c["find"])
+                        if n_:
+                            hits[k] += n_
+                            setattr(el, attr, nv)
+                            changed = True
+                            log.append(f"FIND\t{c['find']}\t{c['replace']}")
         # space insertions whose occurrence straddles inline markup ("of<i>Relaxation</i>")
         for k, c in enumerate(finds):
             pos = _space_insert(c)

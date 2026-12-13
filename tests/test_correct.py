@@ -43,3 +43,10 @@ def test_space_insertions_across_inline_markup(tmp_path):
     import zipfile
     html = zipfile.ZipFile(out).read("OEBPS/a.xhtml").decode()
     assert "of <i>Relaxation</i>" in html and "the <b>arm</b>" in html
+
+
+def test_whole_word_finds(tmp_path):
+    src = make_epub(str(tmp_path / "w.epub"), [("a.xhtml", "<p>diat is immediately diat.</p>", "")])
+    out = str(tmp_path / "x.epub")
+    assert correct(src, out, [{"find": "diat", "replace": "that", "count": 2, "word": True}]) == 1
+    assert "that is immediately that." in read_epub_text(out)
