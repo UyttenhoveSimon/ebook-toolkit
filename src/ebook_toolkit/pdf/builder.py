@@ -12,6 +12,8 @@ from .layout import figure_regions, scan_images
 from .ocrfix import CONF, load_dict
 from .text import wordy
 
+SLUG = re.compile(r"\.indd\b|^\s*\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}(:\d{2})?\s*([AP]M)?\s*$")
+
 
 class Builder:
     def __init__(self, doc, lang):
@@ -96,9 +98,11 @@ class Builder:
         offs = collections.Counter()
         cand = []
         for pno, lines in enumerate(self.pages):
-            if not lines:
+            slugs = [l for l in lines if SLUG.search(l["text"])]
+            self.edge_ids.update(id(l) for l in slugs)  # printer's slug: "Book EP3.indd 60", "21/09/2016 17:36"
+            ys = sorted((l for l in lines if id(l) not in self.edge_ids), key=lambda l: l["bbox"].y0)
+            if not ys:
                 continue
-            ys = sorted(lines, key=lambda l: l["bbox"].y0)
             for l in (ys[0], ys[-1]):
                 if re.fullmatch(r"\d{1,4}", l["text"].strip()):
                     self.edge_ids.add(id(l))
