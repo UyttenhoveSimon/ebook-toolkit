@@ -6,3 +6,5 @@ tessdata_best/
 *.epub
 *.pdf
 out/
+.coverage*
+coverage.json

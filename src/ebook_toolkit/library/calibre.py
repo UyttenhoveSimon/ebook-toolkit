@@ -1,6 +1,6 @@
 """Clean every EPUB of a Calibre library: strict EPUB 3, EPUBCheck-clean, text unchanged.
 
-usage: calibre_cleanup.py LIBRARY WORKDIR [--apply] [--backup DIR] [--ids 12 34 ...] [--jobs 3]
+usage: ebook-toolkit calibre LIBRARY WORKDIR [--apply] [--backup DIR] [--ids 12 34 ...] [--jobs 3]
                                           [--reflow] [--lang-dict DIR]
 
 Without --apply nothing in the library is touched: every book is rebuilt into WORKDIR and
@@ -12,11 +12,18 @@ EPUB is perfect (no EPUBCheck error/warning, no word lost) replaces the library 
 (many sentences split across paragraphs); its log is kept next to the result for review.
 Requires calibre's `calibredb` on PATH, and epubcheck for validation.
 """
-import argparse, json, os, shutil, subprocess, sys
+import argparse
+import json
+import os
+import shutil
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+from ..epub.check import check
+from ..epub.repair import reflow
+from ..qa import analyze
+from ..util.dicts import dict_dir
+
 LANG = {"fra": "fr", "eng": "en", "deu": "de", "ita": "it", "spa": "es", "lat": "la", "nld": "nl", "por": "pt"}
 
 
@@ -27,8 +34,7 @@ def calibre_books(lib):
 
 
 def needs_reflow(epub, lang, dictdir):
-    import analyze
-    analyze.D = dictdir
+    analyze.D, analyze.DIC = dictdir, None
     _, m, _ = analyze.analyse(epub)
     if "unk_rate" not in m:
         return False
@@ -45,15 +51,12 @@ def process(book, a):
             "authors": book["authors"].split(" & ") if isinstance(book["authors"], str) else book["authors"],
             "language": lang, "uuid": book.get("uuid"),
             "cover": os.path.join(d, "cover.jpg") if os.path.exists(os.path.join(d, "cover.jpg")) else None}
-    mf = os.path.join(a.workdir, f"{bid}.meta.json"); json.dump(meta, open(mf, "w"))
     work_src = src
     if a.reflow and needs_reflow(src, lang, a.lang_dict):
         work_src = os.path.join(a.workdir, f"{bid}.reflow.epub")
-        subprocess.run([sys.executable, "-I", os.path.join(HERE, "reflow.py"), src, work_src, a.lang_dict, lang,
-                        os.path.join(a.workdir, f"{bid}.reflow.log")], capture_output=True, text=True, check=True)
-    import rebuild_check
+        reflow(src, work_src, a.lang_dict, lang, os.path.join(a.workdir, f"{bid}.reflow.log"))
     out = os.path.join(a.workdir, f"{bid}.epub")
-    rep = rebuild_check.check(work_src, out, mf)
+    rep = check(work_src, out, meta)
     rep.update(id=bid, title=book["title"], reflowed=work_src != src)
     if a.apply and rep.get("perfect") is True and not rep.get("error"):
         os.makedirs(a.backup, exist_ok=True)
@@ -63,16 +66,17 @@ def process(book, a):
     return rep
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="ebook-toolkit calibre", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("library"); ap.add_argument("workdir")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--backup", default=None)
     ap.add_argument("--ids", nargs="*")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--reflow", action="store_true")
-    ap.add_argument("--lang-dict", default=os.environ.get("EBOOK_TOOLKIT_DICT", os.path.join(HERE, "..", "dict")))
-    a = ap.parse_args()
+    ap.add_argument("--lang-dict", default=None)
+    a = ap.parse_args(argv)
+    a.lang_dict = a.lang_dict or dict_dir()
     os.makedirs(a.workdir, exist_ok=True)
     a.backup = a.backup or os.path.join(a.workdir, "originals")
     books = calibre_books(a.library)
@@ -89,6 +93,3 @@ def main():
     perfect = sum(1 for r in report if r.get("perfect"))
     print(f"{perfect}/{len(report)} perfect" + (" (applied)" if a.apply else " (dry run: use --apply to replace)"))
 
-
-if __name__ == "__main__":
-    main()

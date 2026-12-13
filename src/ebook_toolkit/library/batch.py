@@ -1,6 +1,6 @@
 """Convert many PDFs/DjVus to verified, EPUBCheck-clean EPUB 3.
 
-usage: convert_batch.py books.csv OUTDIR [--jobs 3] [--force-ocr] [--render]
+usage: ebook-toolkit batch books.csv OUTDIR [--jobs 3] [--force-ocr] [--render]
 
 books.csv columns: path,title,author,lang   (lang: en, fr, de, ...)
 
@@ -9,14 +9,23 @@ For each book:
   2. OCR with ocrmypdf when the PDF has (almost) no text layer, or always with --force-ocr
      (set TESSDATA_PREFIX to a tessdata_best folder for better accuracy, see scripts/get_tessdata_best.sh)
   3. pdf2epub.py, then verify.py (page-by-page coverage report)
-  4. rebuild_check.py -> OUTDIR/<n>/book.epub (strict EPUB 3, EPUBCheck, text comparison)
+  4. strict EPUB 3 rebuild -> OUTDIR/<n>/book.epub (EPUBCheck + word-by-word text comparison)
   5. --render: sample pages rendered at e-reader size into montage.png (needs calibre's ebook-convert)
 A summary is written to OUTDIR/summary.json.
 """
-import argparse, csv, json, os, re, shutil, subprocess, sys
+import argparse
+import csv
+import json
+import os
+import shutil
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from ..epub.check import check
+from ..pdf import convert
+from ..qa.verify import format_report, verify
+from ..util.render import montage
+
 L3 = {"en": "eng", "fr": "fra", "de": "deu", "it": "ita", "es": "spa", "nl": "nld", "pt": "por", "la": "lat"}
 
 
@@ -48,34 +57,27 @@ def one(n, row, a):
             if r.returncode not in (0, 6):
                 raise RuntimeError("ocr failed: " + r.stderr[-300:])
             src = f"{w}/ocr.pdf"; res["ocr"] = True
-        r = run([sys.executable, "-I", os.path.join(HERE, "pdf2epub.py"), src, f"{w}/raw.epub",
-                 "--title", row["title"], "--author", row["author"], "--lang", row["lang"]], timeout=14400)
-        if r.returncode:
-            raise RuntimeError("pdf2epub failed: " + r.stderr[-300:])
-        res["convert"] = r.stdout.strip()[-200:]
-        v = run([sys.executable, "-I", os.path.join(HERE, "verify.py"), src, f"{w}/raw.epub"], timeout=14400)
-        open(f"{w}/verify.txt", "w").write(v.stdout + v.stderr)
-        m = re.search(r"pages_checked=(\d+) below97=(\d+)", v.stdout)
-        res["pages_checked"], res["pages_below_97pct"] = (int(m.group(1)), int(m.group(2))) if m else (None, None)
-        sys.path.insert(0, HERE)
-        import rebuild_check
-        rep = rebuild_check.check(f"{w}/raw.epub", f"{w}/book.epub")
+        res["convert"] = convert(src, f"{w}/raw.epub", row["title"], row["author"], row["lang"])
+        v = verify(src, f"{w}/raw.epub")
+        open(f"{w}/verify.txt", "w").write(format_report(v))
+        res["pages_checked"], res["pages_below_97pct"] = v["pages_checked"], len(v["below97"])
+        rep = check(f"{w}/raw.epub", f"{w}/book.epub")
         res["epubcheck_errors"] = len(rep.get("errors", [])); res["epubcheck_warnings"] = len(rep.get("warnings", []))
         res["perfect_structure"] = rep.get("perfect")
         if a.render and shutil.which("ebook-convert"):
-            run([sys.executable, "-I", os.path.join(HERE, "mont.py"), f"{w}/book.epub", f"{w}/montage.png"], timeout=3600)
+            montage(f"{w}/book.epub", f"{w}/montage.png")
     except Exception as e:
         res["error"] = str(e)[:500]
     return res
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="ebook-toolkit batch", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("csv"); ap.add_argument("outdir")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--force-ocr", action="store_true")
     ap.add_argument("--render", action="store_true")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     os.makedirs(a.outdir, exist_ok=True)
     rows = list(csv.DictReader(open(a.csv, newline="", encoding="utf-8")))
     out = []
@@ -86,6 +88,3 @@ def main():
                                                      "epubcheck_errors", "epubcheck_warnings", "error")}, ensure_ascii=False), flush=True)
             json.dump(out, open(os.path.join(a.outdir, "summary.json"), "w"), ensure_ascii=False, indent=1)
 
-
-if __name__ == "__main__":
-    main()

@@ -1,0 +1,186 @@
+"""Text-line extraction from PDF pages: fragments, drop caps, bullets, printed TOCs, caches."""
+import re
+import statistics
+import unicodedata
+
+import pymupdf
+
+from .constants import CTRL, LIGS, SYMFONT
+
+
+def norm_key(s):
+    return re.sub(r"\d+", "#", s.strip().lower())
+
+
+def _strip_leader(t):
+    """Remove a trailing dot leader (+ page number) without regex backtracking."""
+    u = re.sub(r"(\d{1,4}|\b[ivxlc]{1,7})\s*$", "", t.rstrip()).rstrip()
+    core = u.rstrip(". ")
+    return core if u[len(core):].count(".") >= 3 else t
+
+
+def doc_cache(doc, name):
+    """Per-document cache dict stored on the Document object itself (never shared between documents)."""
+    c = getattr(doc, "_tk_" + name, None)
+    if c is None:
+        c = {}
+        setattr(doc, "_tk_" + name, c)
+    return c
+
+
+def image_info(page):
+    """page.get_image_info() rebuilds a full text page each call: cache it per document page."""
+    c = doc_cache(page.parent, "imginfo")
+    if page.number not in c:
+        c[page.number] = page.get_image_info()
+    return c[page.number]
+
+
+def lowres(page):
+    """Grayscale render at 1/4 scale (one cell = 4 pt); decoding big scans is the costly part, so do it once."""
+    c = doc_cache(page.parent, "lowres")
+    if page.number not in c:
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(0.25, 0.25), colorspace=pymupdf.csGRAY)
+        c[page.number] = (pix.width, pix.height, pix.samples)
+    return c[page.number]
+
+
+def _render_one(doc, pno, rect, mat):
+    """Render one figure clip; None when it is blank (empty box, blank scanned page)."""
+    pix = doc[pno].get_pixmap(matrix=pymupdf.Matrix(*mat), clip=pymupdf.Rect(rect), colorspace=pymupdf.csGRAY)
+    smp = pix.samples
+    if sum(1 for v in smp[::7] if v < 170) < max(20, len(smp[::7]) * 0.002):
+        return None
+    return pix.tobytes("png")
+
+
+def _render_chunk(jobs):
+    if not jobs:
+        return []
+    d = pymupdf.open(jobs[0][0])
+    return [((pno, r), _render_one(d, pno, r, m)) for _, pno, r, m in jobs]
+
+
+def _extract_chunk(args):
+    """Worker: text lines, image info and (for scanned pages) the low-res render of some pages."""
+    path, pnos = args
+    d = pymupdf.open(path)
+    out = []
+    for pno in pnos:
+        pg = d[pno]
+        lines = page_lines(pg)
+        lr = lowres(pg) if lines and scan_images(pg, lines) else None
+        out.append((pno, lines, image_info(pg), lr))
+    return out
+
+
+def merge_baseline(lines):
+    """Re-join fragments the PDF stored separately on one baseline (drop caps, line-end words)."""
+    hz = [l for l in lines if abs(l["dir"][1]) <= 0.5]
+    alive = {id(l): True for l in lines}
+    # sort once: a merged line keeps the x0 of its left part, so the order never changes while merging
+    order = sorted(hz, key=lambda l: l["bbox"].x0)
+    for l in order:
+        if not alive[id(l)]:
+            continue
+        for o in order:
+            if o is l or not alive[id(o)] or not alive[id(l)]:
+                continue
+            a, b = (l, o) if l["bbox"].x0 <= o["bbox"].x0 else (o, l)
+            ha, hb = a["bbox"].height, b["bbox"].height
+            cya, cyb = (a["bbox"].y0 + a["bbox"].y1) / 2, (b["bbox"].y0 + b["bbox"].y1) / 2
+            ov = min(a["bbox"].y1, b["bbox"].y1) - max(a["bbox"].y0, b["bbox"].y0)
+            if ov < 0.5 * min(ha, hb) or abs(cya - cyb) > 0.5 * max(ha, hb):
+                continue
+            gap = b["bbox"].x0 - a["bbox"].x1
+            if gap < -2 or gap > min(0.8 * max(a["size"], b["size"]), 7):
+                continue
+            if min(len(a["text"].split()), len(b["text"].split())) > 3 and gap > 1.0:
+                continue  # two real lines side by side = columns, not fragments
+            if a["sp1"] or b["sp0"]:
+                sep = " "
+            elif len(a["text"]) == 1 and a["text"].isalpha() and a["text"].isupper():
+                sep = ""  # drop cap
+            else:
+                sep = "" if gap < 0.15 * min(a["size"], b["size"]) else " "
+            main = a if len(a["text"]) >= len(b["text"]) else b
+            a["text"] = (a["text"] + sep + b["text"]).strip()
+            a["bbox"] = a["bbox"] | b["bbox"]
+            a["sp1"] = b["sp1"]
+            for k in ("size", "bold", "ital", "block"):
+                a[k] = main[k]
+            alive[id(b)] = False
+            if b is l:  # pragma: no cover - l is the leftmost part of its row; only happens after a bbox grew
+                break
+    return [l for l in lines if alive[id(l)]]
+
+
+def merge_dropcaps(lines):
+    caps = [l for l in lines if len(l["text"]) == 1 and l["text"].isalpha() and l["text"].isupper()
+            and l["bbox"].height >= 1.6 * statistics.median([x["bbox"].height for x in lines] or [10])]
+    for c in caps:
+        cand = [l for l in lines if l is not c and l["text"][:1].isalpha() and not l["text"][:1].isupper()
+                and 0 <= l["bbox"].x0 - c["bbox"].x1 <= 2.5 * c["size"] / 3 + 6
+                and c["bbox"].y0 - 6 <= l["bbox"].y0 <= c["bbox"].y0 + c["bbox"].height * 0.5]
+        if cand:
+            t = min(cand, key=lambda l: l["bbox"].y0)
+            t["text"] = c["text"] + t["text"]
+            c["text"] = ""
+    return [l for l in lines if l["text"]]
+
+
+def page_lines(page):
+    """Return text lines with geometry and font info."""
+    d = page.get_text("dict", sort=True, flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)
+    out = []
+    for b in d["blocks"]:
+        # image blocks are not requested (flags), so every block is a text block
+        for ln in b["lines"]:
+            for s in ln["spans"]:
+                t = CTRL.sub("", "".join(" " if unicodedata.category(c) == "Cn" else c for c in s["text"]))
+                if SYMFONT.search(s["font"]) and t.strip():
+                    t = "• "
+                s["text"] = t
+            spans = [s for s in ln["spans"] if s["text"].strip()]
+            if not spans:
+                continue
+            text = re.sub(r"\s+", " ", "".join(s["text"] for s in ln["spans"])).strip()
+            text = re.sub(r"(ﬃ|ﬄ|ﬁ|ﬂ|ﬀ) (?=[a-zà-ÿ])", r"\1", text)
+            text = text.translate(LIGS)
+            text = re.sub(r"^[■□▪●◆♦➢➤✓✔·∙◦‣]\s*", "• ", text)
+            size = max(s["size"] for s in spans)
+            spans = [s for s in spans if not SYMFONT.search(s["font"])] or spans
+            bold = all(("Bold" in s["font"] or s["flags"] & 16) for s in spans)
+            ital = all(("Italic" in s["font"] or s["flags"] & 2) for s in spans)
+            out.append(dict(text=text, bbox=pymupdf.Rect(ln["bbox"]), size=round(size, 1),
+                            bold=bold, ital=ital, block=id(b), dir=tuple(ln.get("dir", (1, 0))),
+                            sp0="".join(s["text"] for s in ln["spans"])[:1].isspace(),
+                            sp1="".join(s["text"] for s in ln["spans"])[-1:].isspace()))
+    out = merge_baseline(out)
+    out = merge_dropcaps(out)
+    # attach free-standing bullet glyphs to the text line on the same baseline
+    bullets = [l for l in out if l["text"] in ("•", "• ")]
+    rest = [l for l in out if l["text"] not in ("•", "• ")]
+    for bl in bullets:
+        cy = (bl["bbox"].y0 + bl["bbox"].y1) / 2
+        cands = [l for l in rest if l["bbox"].x0 >= bl["bbox"].x0 - 1 and l["bbox"].y0 - 3 <= cy <= l["bbox"].y1 + 3]
+        if cands:
+            tgt = min(cands, key=lambda l: (abs((l["bbox"].y0 + l["bbox"].y1) / 2 - cy), l["bbox"].x0))
+            if not tgt["text"].startswith("•"):
+                tgt["text"] = "• " + tgt["text"]
+        else:  # no text on its baseline: keep it in reading order, it introduces the next line
+            pos = next((k for k, l in enumerate(rest) if l["bbox"].y0 > bl["bbox"].y0), len(rest))
+            rest.insert(pos, bl)
+    # the PDF's printed table of contents: drop dot leaders and page numbers
+    toc_like = sum(bool(_strip_leader(l["text"]) != l["text"] or re.search(r"\s\d{1,4}$", l["text"])) for l in rest)
+    if rest and toc_like >= max(5, len(rest) * 0.4):
+        for l in rest:
+            t = _strip_leader(l["text"])
+            t = re.sub(r"\s+\d{1,4}$", "", t)
+            l["text"] = t.strip()
+            l["toc"] = True
+        rest = [l for l in rest if l["text"] and not re.fullmatch(r"[\d .]+", l["text"])]
+    return rest
+
+
+from .layout import scan_images  # noqa: E402  (used by _extract_chunk)

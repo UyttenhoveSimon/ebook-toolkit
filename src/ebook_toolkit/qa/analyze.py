@@ -1,14 +1,22 @@
 """Linguistic QA of EPUBs: find text that does not read as real sentences.
 
-usage: analyze.py LIBRARY DICTDIR OUTDIR
+usage: ebook-toolkit analyze LIBRARY OUTDIR [--dict DIR]
 LIBRARY is a Calibre library folder (Author/Title (id)/*.epub).
 Writes OUTDIR/<bookid>.txt (flagged passages) and OUTDIR/summary.json (metrics per book).
 """
-import sys, os, re, glob, json, zipfile, html, collections, random, unicodedata, urllib.parse
+import collections
+import glob
+import json
+import os
+import random
+import re
+import unicodedata
 from concurrent.futures import ProcessPoolExecutor
 
-# dictionary folder (word-frequency lists): $EBOOK_TOOLKIT_DICT or ../dict; overridden by the CLI
-D = os.environ.get("EBOOK_TOOLKIT_DICT", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dict"))
+from ..epub.reader import spine_text
+from ..util.dicts import dict_dir
+
+D = dict_dir()  # overridden by the CLI
 
 STOP = {
     "en": "the and of to in that is was he for it with as his on be at by i this had not are but from or have",
@@ -39,39 +47,6 @@ def load_dicts():
 DIC = None
 
 
-def spine_text(path):
-    z = zipfile.ZipFile(path)
-    names = z.namelist()
-    opf = next((n for n in names if n.endswith(".opf")), None)
-    order = []
-    if opf:
-        o = z.read(opf).decode("utf-8", "ignore")
-        base = os.path.dirname(opf)
-        items = dict(re.findall(r'<(?:\w+:)?item\b[^>]*?\bid="([^"]+)"[^>]*?href="([^"]+)"', o))
-        items.update({i: h for h, i in re.findall(r'<(?:\w+:)?item\b[^>]*?href="([^"]+)"[^>]*?\bid="([^"]+)"', o)})
-        for idref in re.findall(r'<(?:\w+:)?itemref\b[^>]*idref="([^"]+)"', o):
-            h = items.get(idref)
-            if h:
-                p = os.path.normpath(os.path.join(base, urllib.parse.unquote(html.unescape(h).split("#")[0]))).replace("\\", "/")
-                if p in names and p not in order:
-                    order.append(p)
-    if not order:
-        order = sorted(n for n in names if re.search(r"\.(x?html?|xml)$", n) and "META-INF" not in n and not n.endswith(".opf"))
-    blocks = []
-    for n in order:
-        t = z.read(n).decode("utf-8", "ignore")
-        t = re.sub(r"(?is)<(script|style|head)\b.*?</\1>", " ", t)
-        t = re.sub(r"(?is)<br\s*/?>", " ", t)
-        # mark block boundaries, keep the tag name of the opening block
-        t = re.sub(r"(?is)<(p|h[1-6]|li|blockquote|div|td|tr|section|dd|dt|pre)\b[^>]*>", lambda m: "\x01" + m.group(1).lower() + "\x02", t)
-        t = re.sub(r"(?is)</(p|h[1-6]|li|blockquote|div|td|tr|section|dd|dt|pre)\s*>", "\x01", t)
-        t = html.unescape(re.sub(r"<[^>]+>", "", t))
-        for seg in t.split("\x01"):
-            tag, _, txt = seg.partition("\x02") if "\x02" in seg else ("div", "", seg)
-            txt = re.sub(r"\s+", " ", txt).strip()
-            if txt:
-                blocks.append((tag if tag in ("p", "li", "blockquote", "div", "td", "pre", "dd", "dt", "tr", "section") else ("h" if tag.startswith("h") else "div"), txt, n))
-    return blocks
 
 
 def detect_lang(text):
@@ -198,8 +173,16 @@ def analyse(path):
     return path, m, "\n".join(rep)
 
 
-if __name__ == "__main__":
-    L, D, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+def main(argv=None):
+    import argparse
+    global D, DIC
+    ap = argparse.ArgumentParser(prog="ebook-toolkit analyze", description="Linguistic QA report for every EPUB of a library.")
+    ap.add_argument("library"); ap.add_argument("outdir"); ap.add_argument("--dict", default=None)
+    a = ap.parse_args(argv)
+    L, OUT = a.library, a.outdir
+    if a.dict:
+        D = a.dict; DIC = None
+        os.environ["EBOOK_TOOLKIT_DICT"] = D  # worker processes re-import this module
     os.makedirs(OUT, exist_ok=True)
     files = sorted(glob.glob(f"{L}/*/*/*.epub"))
     summary = {}
