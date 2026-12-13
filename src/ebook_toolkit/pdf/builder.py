@@ -106,10 +106,11 @@ class Builder:
             if not ys:
                 continue
             for l in (ys[0], ys[-1]):
-                if re.fullmatch(r"\d{1,4}", l["text"].strip()):
+                if re.fullmatch(r"\d{1,4}", l["text"].strip()) or (
+                        len(l["text"]) < 100 and re.search(r"^\[[ivxlc]{1,7}\]\s+\S|\S\s+\[[ivxlc]{1,7}\]$", l["text"].strip(), re.I)):
                     self.edge_ids.add(id(l))
                     continue
-                m = re.match(r"^(\d{1,4})\s+\S", l["text"].strip()) or re.search(r"\S\s+(\d{1,4})$", l["text"].strip())
+                m = re.match(r"^\[?(\d{1,4})\]?\s+\S", l["text"].strip()) or re.search(r"\S\s+\[?(\d{1,4})\]?$", l["text"].strip())
                 if m:
                     offs[pno - int(m.group(1))] += 1
                     cand.append((pno, l, pno - int(m.group(1))))
@@ -221,15 +222,15 @@ class Builder:
         if re.fullmatch(r"[\divxlcIVXLC\-–—. ]{1,10}", t):
             return True
         # "228 PART 5: Title" / "Title 229" / "viii Preface: ..." running heads
-        if re.match(r"^(\d{1,4}|[ivxlc]{1,7})\s+\S", t, re.I) or re.search(r"\S\s+(\d{1,4}|[ivxlc]{1,7})$", t, re.I):
+        if re.match(r"^\[?(\d{1,4}|[ivxlc]{1,7})\]?\s+\S", t, re.I) or re.search(r"\S\s+\[?(\d{1,4}|[ivxlc]{1,7})\]?$", t, re.I):
             if len(t) < 120 and not t.endswith(".") or len(t) < 70:
                 return True
         return False
 
     @staticmethod
     def head_key(t):
-        t = re.sub(r"^(\d{1,4}|[ivxlc]{1,7})\s+", "", t.strip(), flags=re.I)
-        t = re.sub(r"\s+(\d{1,4}|[ivxlc]{1,7})$", "", t, flags=re.I)
+        t = re.sub(r"^\[?(\d{1,4}|[ivxlc]{1,7})\]?\s+", "", t.strip(), flags=re.I)
+        t = re.sub(r"\s+\[?(\d{1,4}|[ivxlc]{1,7})\]?$", "", t, flags=re.I)
         return t.lower()
 
     wordy = staticmethod(wordy)
