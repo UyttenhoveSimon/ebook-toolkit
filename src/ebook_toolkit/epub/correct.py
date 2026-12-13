@@ -26,6 +26,24 @@ class CorrectionError(ValueError):
     pass
 
 
+def _space_insert(c):
+    """index where the replacement only inserts one space into the find string, else None"""
+    f, r = c["find"], c["replace"]
+    if len(r) != len(f) + 1:
+        return None
+    k = next((i for i in range(len(f)) if f[i] != r[i]), len(f))
+    return k if r[k] == " " and r[:k] + r[k + 1:] == f else None
+
+
+def _segments(el):
+    """(node, attribute) text pieces of a block in reading order"""
+    yield el, "text"
+    for ch in el:
+        if isinstance(ch.tag, str):
+            yield from _segments(ch)
+        yield ch, "tail"
+
+
 def correct(src, dst, corrections, logf=None):
     """Apply CORRECTIONS (a list, or a path to a JSON file) to SRC and write DST; returns the number of changes."""
     if isinstance(corrections, str):
@@ -69,6 +87,32 @@ def correct(src, dst, corrections, logf=None):
                         setattr(el, attr, v.replace(c["find"], c["replace"]))
                         changed = True
                         log.append(f"FIND\t{c['find']}\t{c['replace']}")
+        # space insertions whose occurrence straddles inline markup ("of<i>Relaxation</i>")
+        for k, c in enumerate(finds):
+            pos = _space_insert(c)
+            if pos is None:
+                continue
+            for el in root.iter():
+                if not isinstance(el.tag, str) or etree.QName(el).localname.lower() not in BLOCKS:
+                    continue
+                if any(isinstance(ch.tag, str) and etree.QName(ch).localname.lower() in BLOCKS for ch in el):
+                    continue
+                segs = list(_segments(el))
+                full = "".join(getattr(o, a) or "" for o, a in segs)
+                start = 0
+                while (j := full.find(c["find"], start)) >= 0:
+                    start = j + len(c["find"])
+                    at, off = j + pos, 0
+                    for o, a in segs:
+                        t = getattr(o, a) or ""
+                        if off < at <= off + len(t) and at - off > 0:
+                            setattr(o, a, t[:at - off] + " " + t[at - off:])
+                            break
+                        off += len(t)
+                    hits[k] += 1; changed = True
+                    log.append(f"FIND*\t{c['find']}\t{c['replace']}")
+                    segs = list(_segments(el)); full = "".join(getattr(o, a) or "" for o, a in segs)
+                    start = j + len(c["find"]) + 1
         if changed:
             files[n] = etree.tostring(root, xml_declaration=True, encoding="utf-8")
     problems = [f"block not found: {k[:80]}" for k, v in used.items() if not v]

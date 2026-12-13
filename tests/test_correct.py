@@ -33,3 +33,13 @@ def test_correct_refuses_partial_application(tmp_path, capsys):
     f.write_text(json.dumps([{"find": "twice", "replace": "x", "count": 2}]))
     cli(["correct", src, str(tmp_path / "y.epub"), str(f)])
     assert "2 changes" in capsys.readouterr().out
+
+
+def test_space_insertions_across_inline_markup(tmp_path):
+    src = make_epub(str(tmp_path / "g.epub"), [("a.xhtml", "<p>Chapter of<i>Relaxation</i> and the<b>arm</b> again.</p><p>the arm</p>", "")])
+    out = str(tmp_path / "h.epub")
+    fx = [{"find": "ofRelaxation", "replace": "of Relaxation"}, {"find": "thearm", "replace": "the arm"}]
+    assert correct(src, out, fx) == 2
+    import zipfile
+    html = zipfile.ZipFile(out).read("OEBPS/a.xhtml").decode()
+    assert "of <i>Relaxation</i>" in html and "the <b>arm</b>" in html
