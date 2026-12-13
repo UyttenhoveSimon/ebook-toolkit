@@ -251,3 +251,25 @@ def test_bracketed_page_numbers_in_running_heads(tmp_path, dict_dir):
     convert(path, out, "B", "A", "en")
     txt = " ".join(read_epub_text(out).split())
     assert "F O R E W O R D" not in txt and "T H E B O O K" not in txt and "[" not in txt
+
+
+def test_spread_split_never_cuts_a_line(tmp_path, dict_dir):
+    import random
+
+    from ebook_toolkit.pdf.converter import split_spreads
+    rnd = random.Random(3)
+    words = BODY.split()
+    doc = pymupdf.open()
+    for s in range(4):
+        p = doc.new_page(width=2 * W, height=H)
+        for j in range(12):
+            if s != 3:   # last spread: left page left blank (chapter opening on the right)
+                p.insert_text((60, 60 + j * 22), " ".join(rnd.choice(words) for _ in range(8)), fontsize=11)
+            p.insert_text((W + 70, 60 + j * 22), " ".join(rnd.choice(words) for _ in range(7)), fontsize=11)
+        p.insert_text((60, 340), "Sixteenth printing in the month of April 2001", fontsize=11)   # runs past the middle
+        p.insert_text((W - 1, 380), ";", fontsize=11)                                             # OCR speck on the gutter
+    path = str(tmp_path / "wide.pdf"); doc.save(path)
+    split = pymupdf.open(split_spreads(path))
+    assert split.page_count == 8
+    assert "Sixteenth printing in the month of April 2001" in split[0].get_text().replace("\n", " ")
+    assert split[6].get_text().strip().startswith("Sixteenth")        # blank left page: only the long line

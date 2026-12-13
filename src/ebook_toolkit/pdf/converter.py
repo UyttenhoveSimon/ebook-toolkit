@@ -14,18 +14,30 @@ from .builder import Builder
 from .writer import write_epub
 
 
-def spread_gutter(page):
-    """x of the gutter when a landscape page holds two book pages side by side, else None."""
+def spread_gutter(page, strict=True):
+    """x of the gutter when a landscape page holds two book pages side by side, else None.
+    The gutter must cross no line of text, so splitting never cuts a line; stray 1-2 character OCR specks are ignored.
+    strict: both halves must hold text (used to recognise a spread document); else one side may be empty."""
     w, h = page.rect.width, page.rect.height
     if w < h * 1.15:
         return None
-    lines = [l["bbox"] for b in page.get_text("dict", flags=0)["blocks"] if b["type"] == 0 for l in b["lines"]
-             if abs(l["dir"][1]) < 0.2 and len("".join(s["text"] for s in l["spans"]).strip()) > 3]
-    left = [r for r in lines if r[2] < w / 2]
-    right = [r for r in lines if r[0] > w / 2]
-    if len(left) < 3 or len(right) < 3 or len(lines) - len(left) - len(right) > 0.05 * len(lines):
+    lines = []
+    for b in page.get_text("dict", flags=0)["blocks"]:
+        if b["type"] != 0:
+            continue
+        for l in b["lines"]:
+            t = "".join(s["text"] for s in l["spans"]).strip()
+            if len(t) > 2:
+                lines.append(l["bbox"])
+    free = [x for x in range(int(w * 0.3), int(w * 0.7) + 1) if not any(r[0] < x < r[2] for r in lines)]
+    if not free:
         return None
-    return (max(r[2] for r in left) + min(r[0] for r in right)) / 2
+    x = min(free, key=lambda v: abs(v - w / 2))
+    left = sum(1 for r in lines if r[2] <= x)
+    right = sum(1 for r in lines if r[0] >= x)
+    if strict and (left < 3 or right < 3):
+        return None
+    return float(x)
 
 
 def split_spreads(pdf):
@@ -39,7 +51,7 @@ def split_spreads(pdf):
     for pno, p in enumerate(src):
         first.append(len(out))
         w, h = p.rect.width, p.rect.height
-        g = gut[pno] if gut[pno] is not None else (w / 2 if w >= h * 1.15 else None)
+        g = gut[pno] if gut[pno] is not None else spread_gutter(p, strict=False)
         for clip in ((pymupdf.Rect(0, 0, g, h), pymupdf.Rect(g, 0, w, h)) if g else (None,)):
             out.insert_pdf(src, from_page=pno, to_page=pno)
             if clip:
