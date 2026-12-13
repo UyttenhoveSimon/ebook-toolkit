@@ -28,14 +28,67 @@ def _strip_leader(t):
     return core if u[len(core):].count(".") >= 3 else t
 
 
+_IMGINFO = {}
+
+
+def image_info(page):
+    """page.get_image_info() rebuilds a full text page each call: cache it per document page."""
+    k = (id(page.parent), page.number)
+    if k not in _IMGINFO:
+        _IMGINFO[k] = page.get_image_info()
+    return _IMGINFO[k]
+
+
+_LOWRES = {}
+
+
+def lowres(page):
+    """Grayscale render at 1/4 scale (one cell = 4 pt); decoding big scans is the costly part, so do it once."""
+    k = (id(page.parent), page.number)
+    if k not in _LOWRES:
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(0.25, 0.25), colorspace=pymupdf.csGRAY)
+        _LOWRES[k] = (pix.width, pix.height, pix.samples)
+    return _LOWRES[k]
+
+
+def _render_one(doc, pno, rect, mat):
+    pix = doc[pno].get_pixmap(matrix=pymupdf.Matrix(*mat), clip=pymupdf.Rect(rect), colorspace=pymupdf.csGRAY)
+    return pix.tobytes("png")
+
+
+def _render_chunk(jobs):
+    if not jobs:
+        return []
+    d = pymupdf.open(jobs[0][0])
+    return [(idx, _render_one(d, pno, r, m)) for _, idx, pno, r, m in jobs]
+
+
+def _extract_chunk(args):
+    """Worker: text lines, image info and (for scanned pages) the low-res render of some pages."""
+    path, pnos = args
+    d = pymupdf.open(path)
+    out = []
+    for pno in pnos:
+        pg = d[pno]
+        lines = page_lines(pg)
+        lr = lowres(pg) if lines and scan_images(pg, lines) else None
+        out.append((pno, lines, image_info(pg), lr))
+    return out
+
+
 def merge_baseline(lines):
     """Re-join fragments the PDF stored separately on one baseline (drop caps, line-end words)."""
     hz = [l for l in lines if abs(l["dir"][1]) <= 0.5]
     alive = {id(l): True for l in lines}
+    buckets = collections.defaultdict(list)
+    for l in sorted(hz, key=lambda l: l["bbox"].x0):
+        buckets[int((l["bbox"].y0 + l["bbox"].y1) / 8)].append(l)
     for l in sorted(hz, key=lambda l: l["bbox"].x0):
         if not alive[id(l)]:
             continue
-        for o in sorted(hz, key=lambda o: o["bbox"].x0):
+        kb = int((l["bbox"].y0 + l["bbox"].y1) / 8)
+        near = [o for k in range(kb - 3, kb + 4) for o in buckets.get(k, ())]
+        for o in sorted(near, key=lambda o: o["bbox"].x0):
             if o is l or not alive[id(o)] or not alive[id(l)]:
                 continue
             a, b = (l, o) if l["bbox"].x0 <= o["bbox"].x0 else (o, l)
@@ -83,7 +136,7 @@ def merge_dropcaps(lines):
 
 def page_lines(page):
     """Return text lines with geometry and font info."""
-    d = page.get_text("dict", sort=True)
+    d = page.get_text("dict", sort=True, flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)
     out = []
     for b in d["blocks"]:
         if b["type"] != 0:
@@ -160,8 +213,7 @@ def merge_rects(rects, pad=6):
 def scan_ink_regions(page, prose, clips=()):
     """On a scanned page, find ink (charts, diagrams, photos) not covered by prose lines."""
     cell = 4.0  # points per cell
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(1 / cell, 1 / cell), colorspace=pymupdf.csGRAY)
-    w, h, buf = pix.width, pix.height, pix.samples
+    w, h, buf = lowres(page)
     mask = bytearray(w * h)
     for l in prose:
         b = l["bbox"]
@@ -225,14 +277,14 @@ def is_underlay(r, lines, area):
 
 def scan_images(page, lines):
     pr = page.rect; area = pr.width * pr.height
-    return [pymupdf.Rect(i["bbox"]) & pr for i in page.get_image_info() if is_underlay(pymupdf.Rect(i["bbox"]) & pr, lines, area)]
+    return [pymupdf.Rect(i["bbox"]) & pr for i in image_info(page) if is_underlay(pymupdf.Rect(i["bbox"]) & pr, lines, area)]
 
 
 def figure_regions(page, lines):
     pr = page.rect
     area = pr.width * pr.height
     imgs = []
-    for info in page.get_image_info():
+    for info in image_info(page):
         r = pymupdf.Rect(info["bbox"]) & pr
         if r.is_empty or r.width < 4 or r.height < 4:
             continue
@@ -374,15 +426,28 @@ class Builder:
     def __init__(self, doc, lang):
         self.doc = doc
         self.lang = lang
-        self.images = []  # (name, bytes)
+        self.images = []  # [name, bytes]
+        self.fig_jobs = []  # (image index, page number, clip rect, matrix)
 
     def analyse(self):
         doc = self.doc
         self.pages = []
         sizes = collections.Counter()
         tops = collections.Counter()
+        extracted = {}
+        if len(doc) >= 40 and doc.name and os.path.exists(doc.name) and os.environ.get("EBOOK_TOOLKIT_JOBS", "") != "1":
+            from concurrent.futures import ProcessPoolExecutor
+            n = int(os.environ.get("EBOOK_TOOLKIT_JOBS") or min(8, os.cpu_count() or 2))
+            chunks = [list(range(i, len(doc), n)) for i in range(n)]
+            with ProcessPoolExecutor(n) as ex:
+                for part in ex.map(_extract_chunk, [(doc.name, c) for c in chunks]):
+                    for pno, lines, info, lr in part:
+                        extracted[pno] = lines
+                        _IMGINFO[(id(doc), pno)] = info
+                        if lr is not None:
+                            _LOWRES[(id(doc), pno)] = lr
         for p in doc:
-            lines = page_lines(p)
+            lines = extracted[p.number] if p.number in extracted else page_lines(p)
             self.pages.append(lines)
             h = p.rect.height
             for l in lines:
@@ -651,13 +716,34 @@ class Builder:
             if pymupdf.Rect(k).contains(rect) or pymupdf.Rect(rect).contains(pymupdf.Rect(k)):
                 m = m.prerotate(a)
                 break
-        pix = page.get_pixmap(matrix=m, clip=rect, colorspace=pymupdf.csGRAY)
-        smp = pix.samples
-        if sum(1 for v in smp[::7] if v < 170) < max(20, len(smp[::7]) * 0.002):
+        # blank check on the cached 1/4-scale render (cheap); the real render happens later, in parallel
+        w, h, buf = lowres(page)
+        x0, y0 = max(0, int(rect.x0 / 4)), max(0, int(rect.y0 / 4))
+        x1, y1 = min(w, int(rect.x1 / 4) + 1), min(h, int(rect.y1 / 4) + 1)
+        cells = [buf[y * w + x] for y in range(y0, y1) for x in range(x0, x1)]
+        if not cells or sum(1 for v in cells if v < 235) < max(2, len(cells) * 0.002):
             return None  # blank scanned page / empty box
         name = f"img{len(self.images):04d}.png"
-        self.images.append((name, pix.tobytes("png")))
+        self.images.append([name, None])
+        self.fig_jobs.append((len(self.images) - 1, page.number, tuple(rect), tuple(m)))
         return name
+
+    def render_all(self):
+        """Render every figure (the expensive part on big scans) across processes."""
+        jobs = self.fig_jobs
+        path = self.doc.name
+        n = int(os.environ.get("EBOOK_TOOLKIT_JOBS") or min(8, os.cpu_count() or 2))
+        if len(jobs) >= 16 and n > 1 and path and os.path.exists(path):
+            from concurrent.futures import ProcessPoolExecutor
+            chunks = [[(path,) + j for j in jobs[i::n]] for i in range(n)]
+            with ProcessPoolExecutor(n) as ex:
+                for part in ex.map(_render_chunk, chunks):
+                    for idx, png in part:
+                        self.images[idx][1] = png
+        else:
+            for idx, pno, r, m in jobs:
+                self.images[idx][1] = _render_one(self.doc, pno, r, m)
+        self.images = [tuple(x) for x in self.images]
 
     def build(self, toc_pages):
         """Yield (chapter_title, html) chunks."""
@@ -911,6 +997,7 @@ def main():
         for p in range(0, len(doc), 25):
             toc_pages[p] = None
     chapters = b.build(toc_pages)
+    b.render_all()
     cover = doc[0].get_pixmap(matrix=pymupdf.Matrix(2, 2), colorspace=pymupdf.csGRAY).tobytes("png")
     write_epub(a.out, a.title, a.author, a.lang, chapters, b.images, cover)
     words = sum(len(re.sub("<[^>]+>", "", "".join(c)).split()) for _, c in chapters)
