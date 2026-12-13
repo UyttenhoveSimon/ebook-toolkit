@@ -81,6 +81,7 @@ ebook-toolkit convert scan_ocr.pdf livre.epub --title "Titre" --author "Auteur" 
 | `rebuild SRC DST [META]` | Strict EPUB 3 rebuild, text unchanged |
 | `check SRC OUT [--meta] [--json]` | `rebuild` + EPUBCheck + word-by-word comparison; exit 0 only when perfect |
 | `repair SRC DST [--dict] [--lang] [--log]` | Repair text damaged by bad PDF conversions |
+| `polish SRC DST [--dict] [--lang] [--log]` | Conservative text fixes: scanner page markers, spaced apostrophes, broken hyphens (`cri- teria`, `par- dessus`), lost dashes. Every change is logged |
 | `fix SRC DST` | Minimal structural repair (mimetype, entities, malformed XHTML, image types) |
 | `calibre LIBRARY WORKDIR [--apply] [--backup] [--ids] [--reflow]` | Clean a whole Calibre library |
 | `analyze LIBRARY OUTDIR [--dict]` | Text-quality report per book |
@@ -115,7 +116,7 @@ PDF ──convert──► EPUB ──verify──► every source line found?  
 ```
 src/ebook_toolkit/
 ├── pdf/       extract · layout · ocrfix · builder · writer · converter
-├── epub/      reader · rebuild · repair · fix · check
+├── epub/      reader · rebuild · repair · polish · fix · check
 ├── qa/        verify · analyze · epubcheck
 ├── library/   batch · calibre · fetch
 └── util/      dicts · render · textdiff

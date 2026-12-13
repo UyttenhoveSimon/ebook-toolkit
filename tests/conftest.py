@@ -22,10 +22,10 @@ WORDS_EN = ("the of and to in a is was it that for with as his on be at by this 
             "these those where which while about other into over under again further then once here when why "
             "how all any both each few more most some such only own same than too very can will just don "
             "college students effective really unparalleled realistically cornwallis rudimentary investment fortunate "
-            "majority important journalism advertising").split()
+            "majority important journalism advertising criteria two thirds two-thirds").split()
 WORDS_FR = ("le la les de des et est un une que qui dans en du pour pas au sur il elle ne se plus par "
             "temps était avait été autre comme tout tous livre chapitre page monde homme femme jour nuit "
-            "montagne vallée maison était pendant leur fait faire dire voir quelque chose").split()
+            "montagne vallée maison était pendant leur fait faire dire voir quelque chose par dessus par-dessus").split()
 
 
 @pytest.fixture(scope="session")
