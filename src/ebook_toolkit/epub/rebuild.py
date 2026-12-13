@@ -152,6 +152,8 @@ def rebuild(SRC, DST, META=None):
 
 
     def take_font(old):
+        if old in fonts:
+            return fonts[old][0]
         raw = data.get(old)
         if raw is None or old in ENCRYPTED:
             return None

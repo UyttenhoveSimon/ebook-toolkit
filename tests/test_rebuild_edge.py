@@ -170,3 +170,15 @@ def test_empty_block_inside_inline_keeps_words_together(tmp_path):
     assert compare(p, out)[2] == 0
     h = zipfile.ZipFile(out).read("OEBPS/text/x0001.xhtml").decode()
     assert "<div" not in h and "<br/>" in h
+
+
+def test_font_referenced_twice_is_kept_once(tmp_path):
+    css = b'@font-face { font-family: A; src: url("../fonts/a.ttf") }\n@font-face { font-family: A; font-weight: bold; src: url("../fonts/a.ttf") }'
+    p = make_epub(str(tmp_path / "f.epub"), [("text/a.xhtml", "<p>x</p>", '<link rel="stylesheet" href="../css/s.css"/>')],
+                  files={"css/s.css": (css, "text/css"), "fonts/a.ttf": (b"\0\1\0\0ttf", "font/ttf")})
+    out = str(tmp_path / "f_out.epub")
+    rebuild(p, out)
+    z = zipfile.ZipFile(out)
+    fonts = [n for n in z.namelist() if "/fonts/" in n]
+    css_out = z.read([n for n in z.namelist() if n.endswith(".css")][0]).decode()
+    assert len(fonts) == 1 and css_out.count(fonts[0].rsplit("/", 1)[1]) == 2
