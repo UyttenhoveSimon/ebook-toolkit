@@ -1,0 +1,98 @@
+"""Apply hand-made text corrections to an EPUB, verifiably.
+
+The corrections file is JSON: a list whose items are either
+- ``["old paragraph text", "new paragraph text"]``: a block (p, li, h1-h6, dd, dt, td, blockquote, div without
+  block children) whose whitespace-normalised text equals the old text gets the new text; or
+- ``{"find": "...", "replace": "...", "count": 1}``: a substring replaced inside single text nodes.
+
+Every correction must apply exactly as expected (a block pair at least once, a find/replace ``count`` times,
+default 1), otherwise nothing is written and the mismatches are reported. Every change is logged.
+"""
+import json
+import re
+import zipfile
+
+from lxml import etree
+
+BLOCKS = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "dd", "dt", "td", "th", "blockquote", "div"}
+SKIP = {"pre", "code", "script", "style"}
+
+
+def norm(t):
+    return re.sub(r"\s+", " ", t or "").strip()
+
+
+class CorrectionError(ValueError):
+    pass
+
+
+def correct(src, dst, corrections, logf=None):
+    """Apply CORRECTIONS (a list, or a path to a JSON file) to SRC and write DST; returns the number of changes."""
+    if isinstance(corrections, str):
+        with open(corrections, encoding="utf-8") as f:
+            corrections = json.load(f)
+    pairs = {norm(c[0]): c[1] for c in corrections if isinstance(c, list)}
+    finds = [c for c in corrections if isinstance(c, dict)]
+    used = dict.fromkeys(pairs, 0)
+    hits = [0] * len(finds)
+    log = []
+    z = zipfile.ZipFile(src)
+    files = {i.filename: z.read(i.filename) for i in z.infolist() if not i.filename.endswith("/")}
+    for n, raw in list(files.items()):
+        if not n.lower().endswith((".xhtml", ".html", ".htm")):
+            continue
+        try:
+            root = etree.fromstring(raw, etree.XMLParser(huge_tree=True, resolve_entities=False))
+        except etree.XMLSyntaxError:
+            continue
+        changed = False
+        for el in root.iter():
+            if not isinstance(el.tag, str):
+                continue
+            tag = etree.QName(el).localname.lower()
+            if pairs and tag in BLOCKS and not any(isinstance(c.tag, str) and etree.QName(c).localname.lower() in BLOCKS for c in el):
+                t = norm("".join(el.itertext()))
+                if t in pairs:
+                    if len(el):
+                        raise CorrectionError(f"block with inline markup, use find/replace: {t[:80]}")
+                    el.text = pairs[t]
+                    used[t] += 1; changed = True
+                    log.append(f"BLOCK\t{t}\t{pairs[t]}")
+                    continue
+            for k, c in enumerate(finds):
+                for attr in ("text", "tail"):
+                    if attr == "text" and tag in SKIP:
+                        continue
+                    v = getattr(el, attr)
+                    if v and c["find"] in v:
+                        hits[k] += v.count(c["find"])
+                        setattr(el, attr, v.replace(c["find"], c["replace"]))
+                        changed = True
+                        log.append(f"FIND\t{c['find']}\t{c['replace']}")
+        if changed:
+            files[n] = etree.tostring(root, xml_declaration=True, encoding="utf-8")
+    problems = [f"block not found: {k[:80]}" for k, v in used.items() if not v]
+    problems += [f"find {c['find'][:60]!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(finds, hits) if h != c.get("count", 1)]
+    if problems:
+        raise CorrectionError("; ".join(problems))
+    with zipfile.ZipFile(dst, "w") as zo:
+        zo.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        for n, d in files.items():
+            if n != "mimetype":
+                zo.writestr(n, d, compress_type=zipfile.ZIP_DEFLATED)
+    if logf:
+        with open(logf, "w", encoding="utf-8") as f:
+            f.write("\n".join(log) + "\n")
+    return len(log)
+
+
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser(prog="ebook-toolkit correct", description="Apply hand-made text corrections (JSON) to an EPUB, verifiably.")
+    ap.add_argument("src"); ap.add_argument("dst"); ap.add_argument("corrections"); ap.add_argument("--log", default=None)
+    a = ap.parse_args(argv)
+    try:
+        print(f"{correct(a.src, a.dst, a.corrections, a.log)} changes")
+    except CorrectionError as e:
+        print(f"error: {e}")
+        return 1

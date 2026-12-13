@@ -10,6 +10,7 @@ COMMANDS = {
     "check": ("ebook_toolkit.epub.check", "rebuild + EPUBCheck + word-by-word proof that nothing was lost"),
     "repair": ("ebook_toolkit.epub.repair", "repair text damaged by bad PDF conversions (split sentences, headers, ligatures)"),
     "polish": ("ebook_toolkit.epub.polish", "conservative fixes of text artifacts (page markers, spaced apostrophes, broken hyphens)"),
+    "correct": ("ebook_toolkit.epub.correct", "apply hand-made text corrections (JSON), each verified to apply exactly"),
     "fix": ("ebook_toolkit.epub.fix", "minimal structural EPUB repair"),
     "calibre": ("ebook_toolkit.library.calibre", "clean a whole Calibre library (dry run by default)"),
     "analyze": ("ebook_toolkit.qa.analyze", "text-quality report for a whole library"),

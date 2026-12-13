@@ -1,0 +1,35 @@
+import json
+
+import pytest
+from conftest import make_epub, read_epub_text
+
+from ebook_toolkit.cli import main as cli
+from ebook_toolkit.epub.correct import CorrectionError, correct
+
+BODY = "<p>13 C.n. Me^bryHOB.  «KpacHbm Teppop»</p><p>The colIege was <i>open</i>.</p><p>twice</p><p>twice</p><pre>keep colIege</pre>"
+
+
+def test_correct_blocks_and_finds(tmp_path):
+    src = make_epub(str(tmp_path / "a.epub"), [("a.xhtml", BODY, "")])
+    fx = [["13 C.n. Me^bryHOB. «KpacHbm Teppop»", "13 С.П. Мельгунов. «Красный террор»"],
+          {"find": "colIege", "replace": "college"}, ["twice", "two times"]]
+    out, log = str(tmp_path / "b.epub"), str(tmp_path / "b.log")
+    assert correct(src, out, fx, log) == 4
+    t = " ".join(read_epub_text(out).split())
+    assert "С.П. Мельгунов. «Красный террор»" in t and "The college was open" in t and t.count("two times") == 2
+    assert "keep colIege" in t and "BLOCK" in open(log).read()
+
+
+def test_correct_refuses_partial_application(tmp_path, capsys):
+    src = make_epub(str(tmp_path / "a.epub"), [("a.xhtml", BODY, ""), ("bad.xhtml", "<p>broken", "")])
+    with pytest.raises(CorrectionError, match="block not found"):
+        correct(src, str(tmp_path / "x.epub"), [["no such paragraph", "x"]])
+    with pytest.raises(CorrectionError, match="2 hits, expected 1"):
+        correct(src, str(tmp_path / "x.epub"), [{"find": "twice", "replace": "x"}])
+    with pytest.raises(CorrectionError, match="inline markup"):
+        correct(src, str(tmp_path / "x.epub"), [["The colIege was open.", "x"]])
+    f = tmp_path / "fx.json"; f.write_text(json.dumps([{"find": "nothing", "replace": "x"}]))
+    assert cli(["correct", src, str(tmp_path / "y.epub"), str(f)]) == 1
+    f.write_text(json.dumps([{"find": "twice", "replace": "x", "count": 2}]))
+    cli(["correct", src, str(tmp_path / "y.epub"), str(f)])
+    assert "2 changes" in capsys.readouterr().out
