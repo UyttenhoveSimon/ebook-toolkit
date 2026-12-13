@@ -550,6 +550,14 @@ def rebuild(SRC, DST, META=None):
                 t = tag(el)
                 kids = [c for c in el if isinstance(c.tag, str)]
                 kidtags = {tag(c) for c in kids}
+                # an empty block inside phrasing content is only a line break: keep the parent inline
+                if (t in INLINE or t in ("p", "h1", "h2", "h3", "h4", "h5", "h6", "dt")) and kidtags & BLOCK:
+                    emptied = False
+                    for c in kids:
+                        if tag(c) in BLOCK and tag(c) != "br" and not len(c) and not (c.text or "").strip():
+                            br = etree.Element("br"); br.tail = c.tail; el.replace(c, br); emptied = True
+                    if emptied:
+                        changed = True; continue
                 # inline element containing block content -> make it a div (a may stay transparent only in flow parents)
                 if t in INLINE - {"a", "img", "br"} and kidtags & BLOCK:
                     el.tag = "div"; changed = True; continue
