@@ -116,8 +116,6 @@ class Builder:
                 if re.fullmatch(r"\d{1,4}", l["text"].strip()) or (
                         len(l["text"]) < 100 and re.search(r"^\[[ivxlc]{1,7}\]\s+\S|\S\s+\[[ivxlc]{1,7}\]$", l["text"].strip(), re.I)):
                     self.edge_ids.add(id(l))
-                    if l["text"].strip().isdigit():
-                        offs[pno - int(l["text"].strip())] += 1  # a lone folio also tells the page numbering
                     continue
                 m = re.match(r"^\[?(\d{1,4})\]?\s+\S", l["text"].strip()) or re.search(r"\S\s+\[?(\d{1,4})\]?$", l["text"].strip())
                 if m:
@@ -245,7 +243,7 @@ class Builder:
             good = getattr(self, "good_offs", set())
             if good:
                 return any(abs(self.cur_pno - int(m.group(1)) - o) <= 2 for o in good) and len(t) < 120 or len(t) < 30
-            return len(t) < 120 and not t.endswith(".") or len(t) < 70
+            return len(t.split()) <= 8 and not t.endswith(".")  # unknown numbering: only a short head, never prose
         if re.match(rf"^{ROMAN}\s+\S", t) or re.search(rf"\S\s+{ROMAN}$", t):
             return len(t) < 120 and not t.endswith(".")
         return False

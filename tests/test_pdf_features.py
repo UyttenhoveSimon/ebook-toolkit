@@ -431,7 +431,7 @@ def test_page_top_continuation_kept_and_lost_prose_reported(tmp_path, dict_dir):
         if n == 2:
             p.insert_text((60, y), "generations of readers, with these wonderful books for", fontsize=11); y += 16
         if n == 3:
-            p.insert_text((60, y), "7 and then the story went on with its many words", fontsize=11); y += 16
+            p.insert_text((60, y), "7 and then the story went on", fontsize=11); y += 16
         for k in range(20):
             p.insert_text((60, y), " ".join(words[(k * 9) % 60:(k * 9) % 60 + 9]).lower(), fontsize=11); y += 16
     pdf = str(tmp_path / "top.pdf"); doc.save(pdf)
