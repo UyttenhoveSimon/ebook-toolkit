@@ -185,7 +185,37 @@ def page_lines(page):
             l["text"] = t.strip()
             l["toc"] = True
         rest = [l for l in rest if l["text"] and not re.fullmatch(r"[\d .]+", l["text"])]
-    return rest
+    return order_columns(rest, page.rect)
+
+
+def order_columns(lines, rect):
+    """Two text columns (indexes, glossaries, two-column pages): read the left column, then the right one.
+    Lines spanning the gutter are only allowed above the columns (a page title)."""
+    hz = [l for l in lines if abs(l["dir"][1]) <= 0.5]
+    if len(hz) < 12:
+        return lines
+    w = rect.width
+    for x in sorted(range(int(w * 0.3), int(w * 0.7) + 1), key=lambda v: abs(v - w / 2)):
+        cross = [l for l in hz if l["bbox"].x0 < x < l["bbox"].x1]
+        left = [l for l in hz if l["bbox"].x1 <= x]
+        right = [l for l in hz if l["bbox"].x0 >= x]
+        if len(left) < 6 or len(right) < 6 or min(len(left), len(right)) < 0.4 * max(len(left), len(right)):
+            continue
+        if cross and max(l["bbox"].y1 for l in cross) > min(l["bbox"].y0 for l in left + right) + 1:
+            continue
+        lw = max(l["bbox"].x1 for l in left) - min(l["bbox"].x0 for l in left)
+        rw = max(l["bbox"].x1 for l in right) - min(l["bbox"].x0 for l in right)
+        if lw < 0.25 * w or rw < 0.25 * w:
+            continue
+        # the two columns must overlap vertically (side by side, not stacked)
+        lo = max(min(l["bbox"].y0 for l in left), min(l["bbox"].y0 for l in right))
+        hi = min(max(l["bbox"].y1 for l in left), max(l["bbox"].y1 for l in right))
+        if hi - lo < 0.5 * (max(l["bbox"].y1 for l in hz) - min(l["bbox"].y0 for l in hz)):
+            continue
+        key = lambda l: (l["bbox"].y0, l["bbox"].x0)
+        others = [l for l in lines if l not in hz]
+        return sorted(cross, key=key) + sorted(left, key=key) + sorted(right, key=key) + others
+    return lines
 
 
 from .layout import scan_images  # noqa: E402  (used by _extract_chunk)

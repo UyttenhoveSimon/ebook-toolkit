@@ -337,3 +337,22 @@ def test_rotated_spreads_are_left_whole(tmp_path):
     path = str(tmp_path / "rot.pdf"); doc.save(path)
     out = split_spreads(path)
     assert out is None or pymupdf.open(out).page_count == 4
+
+
+def test_two_column_index_reads_column_by_column(tmp_path, dict_dir):
+    from ebook_toolkit.pdf.extract import order_columns, page_lines
+    doc = pymupdf.open()
+    p = doc.new_page(width=W, height=H)
+    p.insert_text((60, 50), "Index", fontsize=14)
+    left = [f"Alpha entry number {chr(97 + k)} see also" for k in range(14)]
+    right = [f"Omega entry number {chr(97 + k)} see also" for k in range(14)]
+    for k in range(14):
+        p.insert_text((40, 90 + k * 14), left[k], fontsize=9)
+        p.insert_text((230, 90 + k * 14), right[k], fontsize=9)
+    texts = [l["text"] for l in page_lines(p)]
+    assert texts == ["Index"] + left + right
+    q = doc.new_page(width=W, height=H)                     # one column: order untouched
+    for k, l in enumerate(body_lines(20)):
+        q.insert_text((60, 60 + k * 15), l, fontsize=11)
+    lines = page_lines(q)
+    assert order_columns(lines, q.rect) == lines
