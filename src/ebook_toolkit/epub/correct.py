@@ -65,9 +65,7 @@ def correct(src, dst, corrections, logf=None):
         with open(corrections, encoding="utf-8") as f:
             corrections = json.load(f)
     pairs = {norm(c[0]): c[1] for c in corrections if isinstance(c, list)}
-    finds = [c for c in corrections if isinstance(c, dict) and ("find" in c or "regex" in c)]
-    for c in finds:
-        c.setdefault("find", c.get("regex"))
+    finds = [c if "find" in c else dict(c, find=c["regex"]) for c in corrections if isinstance(c, dict) and ("find" in c or "regex" in c)]
     retags = [c for c in corrections if isinstance(c, dict) and "retag" in c]
     rhits = [0] * len(retags)
     used = dict.fromkeys(pairs, 0)
