@@ -82,7 +82,7 @@ ebook-toolkit convert scan_ocr.pdf livre.epub --title "Titre" --author "Auteur" 
 | `check SRC OUT [--meta] [--json]` | `rebuild` + EPUBCheck + word-by-word comparison; exit 0 only when perfect |
 | `repair SRC DST [--dict] [--lang] [--log]` | Repair text damaged by bad PDF conversions |
 | `polish SRC DST [--dict] [--lang] [--log]` | Conservative text fixes: scanner page markers, spaced apostrophes, broken hyphens (`cri- teria`, `par- dessus`), lost dashes. Every change is logged |
-| `correct SRC DST FIXES.json [--log]` | Apply hand-made corrections (whole paragraphs or find/replace); each must apply exactly as expected, or nothing is written |
+| `correct SRC DST FIXES.json [--log]` | Apply hand-made corrections (replace or delete whole paragraphs, find/replace); each must apply exactly as expected, or nothing is written |
 | `fix SRC DST` | Minimal structural repair (mimetype, entities, malformed XHTML, image types) |
 | `calibre LIBRARY WORKDIR [--apply] [--backup] [--ids] [--reflow]` | Clean a whole Calibre library |
 | `analyze LIBRARY OUTDIR [--dict]` | Text-quality report per book |

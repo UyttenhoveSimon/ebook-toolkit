@@ -50,3 +50,11 @@ def test_whole_word_finds(tmp_path):
     out = str(tmp_path / "x.epub")
     assert correct(src, out, [{"find": "diat", "replace": "that", "count": 2, "word": True}]) == 1
     assert "that is immediately that." in read_epub_text(out)
+
+
+def test_null_pair_deletes_the_block(tmp_path):
+    src = make_epub(str(tmp_path / "d.epub"), [("a.xhtml", "<p>before</p><p> [111] </p><div><p>x</p>tail text<p>[112]</p></div>", "")])
+    out, log = str(tmp_path / "e.epub"), str(tmp_path / "e.log")
+    assert correct(src, out, [["[111]", None], ["[112]", None]], log) == 2
+    t = " ".join(read_epub_text(out).split())
+    assert "[111]" not in t and "[112]" not in t and "before" in t and "tail text" in t

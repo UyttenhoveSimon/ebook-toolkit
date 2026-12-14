@@ -2,7 +2,8 @@
 
 The corrections file is JSON: a list whose items are either
 - ``["old paragraph text", "new paragraph text"]``: a block (p, li, h1-h6, dd, dt, td, blockquote, div without
-  block children) whose whitespace-normalised text equals the old text gets the new text; or
+  block children) whose whitespace-normalised text equals the old text gets the new text (``null`` deletes the
+  block, e.g. a page number left alone in its paragraph); or
 - ``{"find": "...", "replace": "...", "count": 1}``: a substring replaced inside single text nodes
   (``"word": true`` restricts it to whole words).
 
@@ -65,6 +66,7 @@ def correct(src, dst, corrections, logf=None):
         except etree.XMLSyntaxError:
             continue
         changed = False
+        drop = []
         for el in root.iter():
             if not isinstance(el.tag, str):
                 continue
@@ -72,6 +74,11 @@ def correct(src, dst, corrections, logf=None):
             if pairs and tag in BLOCKS and not any(isinstance(c.tag, str) and etree.QName(c).localname.lower() in BLOCKS for c in el):
                 t = norm("".join(el.itertext()))
                 if t in pairs:
+                    if pairs[t] is None:
+                        drop.append(el)
+                        used[t] += 1; changed = True
+                        log.append(f"BLOCK\t{t}\t")
+                        continue
                     if len(el):
                         raise CorrectionError(f"block with inline markup, use find/replace: {t[:80]}")
                     el.text = pairs[t]
@@ -94,6 +101,15 @@ def correct(src, dst, corrections, logf=None):
                             setattr(el, attr, nv)
                             changed = True
                             log.append(f"FIND\t{c['find']}\t{c['replace']}")
+        for el in drop:
+            parent, tail = el.getparent(), el.tail
+            if tail and tail.strip():
+                prev = el.getprevious()
+                if prev is not None:
+                    prev.tail = (prev.tail or "") + tail
+                else:
+                    parent.text = (parent.text or "") + tail
+            parent.remove(el)
         # space insertions whose occurrence straddles inline markup ("of<i>Relaxation</i>")
         for k, c in enumerate(finds):
             pos = _space_insert(c)
