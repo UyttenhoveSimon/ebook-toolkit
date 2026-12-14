@@ -4,7 +4,7 @@ import re
 
 import pymupdf
 import pytest
-from conftest import read_epub_text
+from conftest import PARA, read_epub_text
 from PIL import Image, ImageDraw
 
 from ebook_toolkit.pdf import convert
@@ -417,3 +417,28 @@ def test_numeric_table_keeps_row_order(tmp_path):
         p.insert_text((250, 80 + k * 14), f"{k * 37 % 101}.{k}", fontsize=10)
     texts = [l["text"] for l in page_lines(p)]
     assert texts[:4] == ["2000", f"{0}.0", "2001", "37.1"]
+
+
+def test_page_top_continuation_kept_and_lost_prose_reported(tmp_path, dict_dir):
+    """A full-width lowercase first line continuing the previous page is body text, not a running head;
+    verify reports a prose line dropped as furniture that the EPUB lacks."""
+    from ebook_toolkit.qa.verify import verify
+    doc = pymupdf.open()
+    words = PARA.split()
+    for n in range(4):
+        p = doc.new_page(width=420, height=600)
+        y = 40
+        if n == 2:
+            p.insert_text((60, y), "generations of readers, with these wonderful books for", fontsize=11); y += 16
+        if n == 3:
+            p.insert_text((60, y), "7 and then the story went on with its many words", fontsize=11); y += 16
+        for k in range(20):
+            p.insert_text((60, y), " ".join(words[(k * 9) % 60:(k * 9) % 60 + 9]).lower(), fontsize=11); y += 16
+    pdf = str(tmp_path / "top.pdf"); doc.save(pdf)
+    out = str(tmp_path / "top.epub")
+    convert(pdf, out, "Top", "Tester", "en")
+    txt = " ".join(read_epub_text(out).split())
+    assert "generations of readers, with these wonderful books for" in txt
+    r = verify(pdf, out)
+    assert any("the story went on" in t for _, t in r["dropped_prose"])
+    assert not any("generations" in t for _, t in r["dropped_prose"])

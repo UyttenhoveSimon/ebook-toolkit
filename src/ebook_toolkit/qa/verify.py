@@ -23,12 +23,21 @@ def verify(pdf, epub):
     eshing = {tuple(etok[i:i+K]) for i in range(len(etok)-K+1)}
     collections.Counter(etok)
     doc = pymupdf.open(pdf); b = Builder(doc, "en"); b.analyse()
-    bad = []; tot_p = 0; dropped = collections.Counter()
+    bad = []; tot_p = 0; dropped = collections.Counter(); prose = []
     raw_words = 0
+    heads = collections.Counter(b.head_key(l["text"]) for pno, page in enumerate(doc) for l in b.pages[pno])
     for pno, page in enumerate(doc):
         h = page.rect.height
+        b.cur_pno = pno
         for l in b.pages[pno]:
-            if b.is_furniture(l, h): dropped[re.sub(r"\d+", "#", l["text"])[:70]] += 1
+            if b.is_furniture(l, h):
+                dropped[re.sub(r"\d+", "#", l["text"])[:70]] += 1
+                # a dropped line reading like prose, not repeated elsewhere and absent from the EPUB = lost text
+                lt = toks(l["text"])
+                sh = [tuple(lt[i:i+K]) for i in range(len(lt)-K+1)]
+                if (len(re.findall(r"[^\W\d_]{2,}", l["text"])) >= 5 and heads[b.head_key(l["text"])] < 3 and sh
+                        and sum(s in eshing for s in sh) < 0.5 * len(sh)):
+                    prose.append((pno + 1, l["text"].strip()[:80]))
         raw_words += sum(len(l["text"].split()) for l in b.pages[pno])
         b.cur_pno = pno
         lines = [l for l in b.pages[pno] if not b.is_furniture(l, h)]
@@ -59,7 +68,7 @@ def verify(pdf, epub):
             except Exception as e: xmlerr.append((n,str(e)[:80]))
     ctrl=sum(len(re.findall(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", z.read(n).decode())) for n in z.namelist() if n.endswith(".xhtml"))
 
-    return {"pages_checked": tot_p, "below97": bad, "leaked_heads": leak, "xml_errors": xmlerr, "ctrl_chars": ctrl,
+    return {"pages_checked": tot_p, "below97": bad, "dropped_prose": prose, "leaked_heads": leak, "xml_errors": xmlerr, "ctrl_chars": ctrl,
             "raw_pdf_words": raw_words, "epub_words": len(etok), "dropped_furniture": dropped.most_common(25)}
 
 
@@ -67,7 +76,9 @@ def format_report(r):
     out = [f"xml_errors={len(r['xml_errors'])} ctrl_chars={r['ctrl_chars']} {r['xml_errors'][:3]}",
            f"raw_pdf_words={r['raw_pdf_words']} epub_words={r['epub_words']}",
            f"dropped_furniture: {r['dropped_furniture']}",
-           f"pages_checked={r['pages_checked']} below97={len(r['below97'])} leaked_heads={len(r['leaked_heads'])}"]
+           f"pages_checked={r['pages_checked']} below97={len(r['below97'])} leaked_heads={len(r['leaked_heads'])} "
+           f"dropped_prose={len(r['dropped_prose'])}"]
+    out += ["  lost  " + " ".join(map(str, x)) for x in r["dropped_prose"][:60]]
     out += ["  page " + " ".join(map(str, x)) for x in r["below97"][:60]]
     out += ["  leak " + x for x in r["leaked_heads"][:10]]
     return "\n".join(out)
