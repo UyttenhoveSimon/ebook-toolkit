@@ -1,6 +1,6 @@
 [project]
 name = "ebook-toolkit"
-version = "1.0.0"
+version = "1.1.0"
 description = "Convert PDFs to clean, verified EPUB 3 for e-ink readers, and repair/validate whole EPUB (Calibre) libraries"
 readme = "README.md"
 license = "MIT"
