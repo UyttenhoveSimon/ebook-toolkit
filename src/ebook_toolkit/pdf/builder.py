@@ -153,6 +153,14 @@ class Builder:
                     and l0["bbox"].width < 0.8 * l1["bbox"].width
                     and l1["bbox"].y0 - l0["bbox"].y1 > -1):
                 self.edge_ids.add(id(l0))
+        # lines whose sentence continues on the next line of the page are body text, whatever they look like
+        self.continued = set()
+        for lines in self.pages:
+            ys = sorted((l for l in lines if abs(l["dir"][1]) <= 0.5), key=lambda l: l["bbox"].y0)
+            for a, b in zip(ys, ys[1:]):
+                if (b["text"][:1].islower() and not a["text"].rstrip().endswith(TERMINAL)
+                        and 0 < b["bbox"].y0 - a["bbox"].y1 < 2 * self.body and abs(b["bbox"].x0 - a["bbox"].x0) < 4 * self.body):
+                    self.continued.add(id(a))
         if self.scanned_doc:
             longk = [k for k in self._rk if len(k) >= 10]
             for pg, lines in zip(doc, self.pages):
@@ -160,13 +168,15 @@ class Builder:
                 hh = pg.rect.height
                 band = [l for l in ys if l["bbox"].y1 < hh * 0.13 or l["bbox"].y0 > hh * 0.9]
                 for l in {id(x): x for x in ys[:5] + ys[-5:] + band}.values():
+                    if id(l) in self.continued:
+                        continue  # its sentence goes on in the next line: body text
                     kk = self._k2(l["text"])
-                    real = sum(len(w) for w in re.findall(r"[^\W\d_]{3,}", l["text"])
+                    real = sum(len(w) for w in re.findall(r"[^\W\d_]{2,}", l["text"])
                                if re.search(r"[aeiouyàâéèêëîïôöûü]", w.lower()) and (w.islower() or w.isupper() or w.istitle()))
-                    if (not self.wordy(l["text"]) or real < 0.5 * len(l["text"].replace(" ", ""))
+                    if ((not self.wordy(l["text"]) and real < 0.5 * len(l["text"].replace(" ", "")))
                             or re.fullmatch(r"\W*\w{1,4}\W*", l["text"])) and len(l["text"]) < 40:
                         self.edge_ids.add(id(l))
-                    elif any(k in kk and (len(kk) <= len(k) + 8 or l in band) for k in longk) and len(l["text"]) < 120:
+                    elif any(k in kk and len(kk) <= len(k) + 12 for k in longk) and len(l["text"]) < 120:
                         # a running head (OCR variants included); mid-page, only a line that is little more than the head
                         self.edge_ids.add(id(l))
         good = {o for o, c in offs.items() if c >= max(3, n * 0.05)}
@@ -238,6 +248,8 @@ class Builder:
             return True
         # "228 PART 5: Title" / "Title 229" / "viii Preface: ..." running heads. A number must fit the book's page
         # numbering (a prose line may well end with "around 4"); a roman numeral must be a front-matter one, not "I"/"il"
+        if id(l) in getattr(self, "continued", ()):
+            return False
         m = re.match(r"^\[?(\d{1,4})\]?\s+\S", t) or re.search(r"\S\s+\[?(\d{1,4})\]?$", t)
         if m:
             good = getattr(self, "good_offs", set())

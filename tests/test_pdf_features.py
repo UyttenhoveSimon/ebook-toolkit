@@ -430,10 +430,10 @@ def test_page_top_continuation_kept_and_lost_prose_reported(tmp_path, dict_dir):
         y = 40
         if n == 2:
             p.insert_text((60, y), "generations of readers, with these wonderful books for", fontsize=11); y += 16
-        if n == 3:
-            p.insert_text((60, y), "7 and then the story went on", fontsize=11); y += 16
         for k in range(20):
             p.insert_text((60, y), " ".join(words[(k * 9) % 60:(k * 9) % 60 + 9]).lower(), fontsize=11); y += 16
+        if n == 3:
+            p.insert_text((60, 585), "7 and then the story went on", fontsize=11)
     pdf = str(tmp_path / "top.pdf"); doc.save(pdf)
     out = str(tmp_path / "top.epub")
     convert(pdf, out, "Top", "Tester", "en")
@@ -464,3 +464,21 @@ def test_edge_lines_starting_with_i_or_ending_with_a_number_are_prose(tmp_path, 
     txt = " ".join(read_epub_text(out).split())
     assert "Il y a une hiérarchie des ratés" in txt and "ended around 4" in txt
     assert " 16 " not in f" {txt} "                                   # the folios themselves are still dropped
+
+
+def test_edge_line_continued_by_next_line_is_kept(tmp_path, dict_dir):
+    """'... crosses above a 100' at a page top, continued by 'day moving average, ...', is prose, not a folio head."""
+    doc = pymupdf.open()
+    words = PARA.split()
+    for n in range(4):
+        p = doc.new_page(width=420, height=600)
+        y = 30 if n == 2 else 60
+        if n == 2:
+            p.insert_text((60, y), "the fast average crosses above a 100", fontsize=11); y += 16
+            p.insert_text((60, y), "day moving average, and the trade closes", fontsize=11); y += 16
+        for k in range(20):
+            p.insert_text((60, y), " ".join(words[(k * 9) % 60:(k * 9) % 60 + 9]).lower(), fontsize=11); y += 16
+    pdf = str(tmp_path / "cont.pdf"); doc.save(pdf)
+    out = str(tmp_path / "cont.epub")
+    convert(pdf, out, "Cont", "Tester", "en")
+    assert "crosses above a 100 day moving average" in " ".join(read_epub_text(out).split())
