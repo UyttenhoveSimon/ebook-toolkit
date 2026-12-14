@@ -406,3 +406,14 @@ def test_magazine_page_band_then_three_columns(tmp_path):
         for k, t in enumerate(col):
             p.insert_text((40 + c * 185, 160 + k * 12), t, fontsize=9)
     assert [l["text"] for l in page_lines(p)] == top + cols[0] + cols[1] + cols[2]
+
+
+def test_numeric_table_keeps_row_order(tmp_path):
+    from ebook_toolkit.pdf.extract import page_lines
+    doc = pymupdf.open()
+    p = doc.new_page(width=W, height=H)
+    for k in range(14):
+        p.insert_text((40, 80 + k * 14), f"{2000 + k}", fontsize=10)
+        p.insert_text((250, 80 + k * 14), f"{k * 37 % 101}.{k}", fontsize=10)
+    texts = [l["text"] for l in page_lines(p)]
+    assert texts[:4] == ["2000", f"{0}.0", "2001", "37.1"]

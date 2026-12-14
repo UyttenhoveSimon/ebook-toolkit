@@ -247,7 +247,7 @@ def _order_band(lines, rect, depth=0, origin=0.0):
             if nw < 0.1 * w or max(lw, rw) < 0.45 * w or len(narrow) < 4:
                 continue
             aside = narrow
-        elif few or len(left) < 6 or len(right) < 6 or min(lw, rw) < 0.1 * w:
+        elif few or len(left) < 6 or len(right) < 6 or min(lw, rw) < 0.1 * w or not (_texty(left) and _texty(right)):
             continue
         # the two columns must overlap vertically (side by side, not stacked)
         lo = max(min(l["bbox"].y0 for l in left), min(l["bbox"].y0 for l in right))
@@ -267,6 +267,13 @@ def _order_band(lines, rect, depth=0, origin=0.0):
             return sorted(cross, key=key) + _sub_columns(main, depth) + sorted(aside, key=key) + others
         return sorted(cross, key=key) + _sub_columns(left, depth) + _sub_columns(right, depth) + others
     return lines
+
+
+def _texty(lines):
+    """Prose or index entries, not the cells of a numeric table."""
+    t = " ".join(l["text"] for l in lines)
+    letters = sum(c.isalpha() for c in t); digits = sum(c.isdigit() for c in t)
+    return sum(len(l["text"].split()) for l in lines) / len(lines) >= 2.5 and letters > 2 * digits
 
 
 def _sub_columns(lines, depth):
