@@ -202,14 +202,34 @@ def page_lines(page):
     return order_columns(rest, page.rect)
 
 
-def order_columns(lines, rect):
+def order_columns(lines, rect, depth=0, origin=0.0):
+    """Column order per horizontal band: a magazine page often has a full-width top band above its columns."""
+    if depth == 0:
+        hz = sorted((l for l in lines if abs(l["dir"][1]) <= 0.5), key=lambda l: l["bbox"].y0)
+        if len(hz) >= 12:
+            hs = sorted(l["bbox"].height for l in hz)
+            gap = 1.6 * hs[len(hs) // 2]
+            bands, cur, bottom = [], [], None
+            for l in hz:
+                if cur and l["bbox"].y0 - bottom > gap:
+                    bands.append(cur); cur = []
+                cur.append(l); bottom = max(bottom, l["bbox"].y1) if cur[:-1] else l["bbox"].y1
+            bands.append(cur)
+            if len(bands) > 1:
+                parts = [_order_band(b, rect, 0, origin) for b in bands]
+                if any(pt is not b for pt, b in zip(parts, bands)):
+                    return [l for pt in parts for l in pt] + [l for l in lines if abs(l["dir"][1]) > 0.5]
+    return _order_band(lines, rect, depth, origin)
+
+
+def _order_band(lines, rect, depth=0, origin=0.0):
     """Two text columns (indexes, glossaries, two-column pages): read the left column, then the right one.
     Lines spanning the gutter are only allowed above the columns (a page title)."""
     hz = [l for l in lines if abs(l["dir"][1]) <= 0.5]
     if len(hz) < 12:
         return lines
     w = rect.width
-    for x in sorted(range(int(w * 0.2), int(w * 0.8) + 1), key=lambda v: abs(v - w / 2)):
+    for x in sorted(range(int(origin + w * 0.2), int(origin + w * 0.8) + 1), key=lambda v: abs(v - origin - w / 2)):
         cross = [l for l in hz if l["bbox"].x0 < x < l["bbox"].x1]
         left = [l for l in hz if l["bbox"].x1 <= x]
         right = [l for l in hz if l["bbox"].x0 >= x]
@@ -219,15 +239,15 @@ def order_columns(lines, rect):
             continue
         lw = max(l["bbox"].x1 for l in left) - min(l["bbox"].x0 for l in left)
         rw = max(l["bbox"].x1 for l in right) - min(l["bbox"].x0 for l in right)
-        aside = None
         few = min(len(left), len(right)) < 0.4 * max(len(left), len(right))
-        if min(lw, rw) < 0.25 * w or (few and min(lw, rw) < 0.6 * max(lw, rw)):
-            # a narrow column next to a wide one: a sidebar ("Guess what?", margin summaries)
-            narrow, wide, nw = (left, right, lw) if lw < rw else (right, left, rw)
+        aside = None
+        if few and min(lw, rw) < 0.6 * max(lw, rw):
+            # a narrow column with few lines next to the main text: a sidebar ("Guess what?", margin summaries)
+            narrow, nw = (left, lw) if lw < rw else (right, rw)
             if nw < 0.1 * w or max(lw, rw) < 0.45 * w or len(narrow) < 4:
                 continue
             aside = narrow
-        elif len(left) < 6 or len(right) < 6 or min(len(left), len(right)) < 0.4 * max(len(left), len(right)):
+        elif few or len(left) < 6 or len(right) < 6 or min(lw, rw) < 0.1 * w:
             continue
         # the two columns must overlap vertically (side by side, not stacked)
         lo = max(min(l["bbox"].y0 for l in left), min(l["bbox"].y0 for l in right))
@@ -244,9 +264,18 @@ def order_columns(lines, rect):
             for l in aside:
                 l["aside"] = True
             main = right if aside is left else left
-            return sorted(cross, key=key) + sorted(main, key=key) + sorted(aside, key=key) + others
-        return sorted(cross, key=key) + sorted(left, key=key) + sorted(right, key=key) + others
+            return sorted(cross, key=key) + _sub_columns(main, depth) + sorted(aside, key=key) + others
+        return sorted(cross, key=key) + _sub_columns(left, depth) + _sub_columns(right, depth) + others
     return lines
+
+
+def _sub_columns(lines, depth):
+    """Order one side of a gutter, looking for further columns inside it (three-column magazines)."""
+    lines = sorted(lines, key=lambda l: (l["bbox"].y0, l["bbox"].x0))
+    if depth >= 2 or len(lines) < 12:
+        return lines
+    x0 = min(l["bbox"].x0 for l in lines); x1 = max(l["bbox"].x1 for l in lines)
+    return _order_band(lines, pymupdf.Rect(x0, 0, x1, 1), depth + 1, origin=x0)
 
 
 from .layout import scan_images  # noqa: E402  (used by _extract_chunk)

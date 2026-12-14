@@ -390,3 +390,19 @@ def test_sidebar_becomes_an_aside_after_the_paragraph(tmp_path, dict_dir):
     assert " ".join(L[20:30]) in " ".join(re.sub(r"<[^>]+>", " ", txt).split())   # main text unbroken across the page
     assert html.count('<div class="aside">') == 2 and "<p>• The robber barons cut costs and prices.</p>" in html
     assert "33333333" not in html
+
+
+def test_magazine_page_band_then_three_columns(tmp_path):
+    from ebook_toolkit.pdf.extract import page_lines
+    doc = pymupdf.open()
+    p = doc.new_page(width=600, height=800)
+    top = [f"Intro line {chr(97 + k)} spans two thirds of the page" for k in range(5)]
+    for k, t in enumerate(top):
+        p.insert_text((40, 60 + k * 12), t, fontsize=10)
+    p.insert_text((420, 120), "Photo caption", fontsize=8)                  # beside the intro, under a photo
+    top = top + ["Photo caption"]
+    cols = [[f"Column {c} line {chr(97 + k)} text" for k in range(12)] for c in "ABC"]
+    for c, col in enumerate(cols):
+        for k, t in enumerate(col):
+            p.insert_text((40 + c * 185, 160 + k * 12), t, fontsize=9)
+    assert [l["text"] for l in page_lines(p)] == top + cols[0] + cols[1] + cols[2]
