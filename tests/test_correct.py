@@ -86,3 +86,13 @@ def test_space_in_find_matches_source_line_breaks(tmp_path):
     out = str(tmp_path / "x.epub")
     assert correct(src, out, [{"find": "Romein 161BC,were", "replace": "Rome in 161BC, were"}]) == 1
     assert "Rome in 161BC, were here." in " ".join(read_epub_text(out).split())
+
+
+def test_regex_corrections(tmp_path):
+    src = make_epub(str(tmp_path / "g.epub"), [("a.xhtml", "<p>In the 1 8th century and in 1 968 ( 1 ) and 1 950s.</p>", "")])
+    out = str(tmp_path / "h.epub")
+    fx = [{"regex": r"(?<![\d,.])1 (\d{3}s?|\dth)\b", "replace": r"1\1", "count": 3}]
+    assert correct(src, out, fx) == 1
+    assert "In the 18th century and in 1968 ( 1 ) and 1950s." in " ".join(read_epub_text(out).split())
+    with pytest.raises(CorrectionError, match="3 hits, expected 4"):
+        correct(src, out, [dict(fx[0], count=4)])

@@ -6,6 +6,8 @@ The corrections file is JSON: a list whose items are either
   block, e.g. a page number left alone in its paragraph); or
 - ``{"find": "...", "replace": "...", "count": 1}``: a substring replaced inside single text nodes
   (``"word": true`` restricts it to whole words); or
+- ``{"regex": "(?<!\\d)1 (\\d{3})(?!\\d)", "replace": "1\\1", "count": 40}``: a regular expression, for systematic
+  scanning damage (spaced digits, ...), replaced inside single text nodes; or
 - ``{"retag": "pre", "to": "p", "count": 13}``: elements renamed (e.g. footnotes wrongly set as preformatted text),
   applied before the text corrections.
 
@@ -63,7 +65,9 @@ def correct(src, dst, corrections, logf=None):
         with open(corrections, encoding="utf-8") as f:
             corrections = json.load(f)
     pairs = {norm(c[0]): c[1] for c in corrections if isinstance(c, list)}
-    finds = [c for c in corrections if isinstance(c, dict) and "find" in c]
+    finds = [c for c in corrections if isinstance(c, dict) and ("find" in c or "regex" in c)]
+    for c in finds:
+        c.setdefault("find", c.get("regex"))
     retags = [c for c in corrections if isinstance(c, dict) and "retag" in c]
     rhits = [0] * len(retags)
     used = dict.fromkeys(pairs, 0)
@@ -111,7 +115,9 @@ def correct(src, dst, corrections, logf=None):
                     v = getattr(el, attr)
                     if not v:
                         continue
-                    if " " in c["find"] or c.get("word"):
+                    if "regex" in c:
+                        nv, n_ = re.subn(c["regex"], c["replace"], v)
+                    elif " " in c["find"] or c.get("word"):
                         # a space in the find string matches any run of whitespace (source line breaks)
                         pat = r"\s+".join(re.escape(x) for x in c["find"].split(" "))
                         if c.get("word"):
@@ -137,6 +143,8 @@ def correct(src, dst, corrections, logf=None):
             parent.remove(el)
         # space insertions/deletions whose occurrence straddles inline markup ("of<i>Relaxation</i>", "dama<span>g</span> e")
         for k, c in enumerate(finds):
+            if "regex" in c:
+                continue
             pos = _space_insert(c)
             dpos = _space_delete(c) if pos is None else None
             if dpos is not None:
