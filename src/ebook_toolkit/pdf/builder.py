@@ -14,6 +14,7 @@ from .text import wordy
 
 SLUG = re.compile(r"\.indd\b|^\s*\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}(:\d{2})?\s*([AP]M)?\s*$")
 
+ROMAN = r"(?:(?=[ivx]{2})x{0,3}(?:ix|iv|v?i{0,3})|(?=[IVX]{2})X{0,3}(?:IX|IV|V?I{0,3})|i|v|x)"
 NOTE_MARK = re.compile(r"\s*([|?*†‡°¹²³⁴⁵⁶⁷⁸⁹]|\(?\d{1,3}[).]?\s)")
 
 
@@ -115,6 +116,8 @@ class Builder:
                 if re.fullmatch(r"\d{1,4}", l["text"].strip()) or (
                         len(l["text"]) < 100 and re.search(r"^\[[ivxlc]{1,7}\]\s+\S|\S\s+\[[ivxlc]{1,7}\]$", l["text"].strip(), re.I)):
                     self.edge_ids.add(id(l))
+                    if l["text"].strip().isdigit():
+                        offs[pno - int(l["text"].strip())] += 1  # a lone folio also tells the page numbering
                     continue
                 m = re.match(r"^\[?(\d{1,4})\]?\s+\S", l["text"].strip()) or re.search(r"\S\s+\[?(\d{1,4})\]?$", l["text"].strip())
                 if m:
@@ -165,12 +168,15 @@ class Builder:
                     if (not self.wordy(l["text"]) or real < 0.5 * len(l["text"].replace(" ", ""))
                             or re.fullmatch(r"\W*\w{1,4}\W*", l["text"])) and len(l["text"]) < 40:
                         self.edge_ids.add(id(l))
-                    elif any(k in kk for k in longk) and len(l["text"]) < 120:
+                    elif any(k in kk and (len(kk) <= len(k) + 8 or l in band) for k in longk) and len(l["text"]) < 120:
+                        # a running head (OCR variants included); mid-page, only a line that is little more than the head
                         self.edge_ids.add(id(l))
         good = {o for o, c in offs.items() if c >= max(3, n * 0.05)}
         good |= {o + d for o in good for d in (-1, 1)}
+        self.good_offs = good
         for pno, l, o in cand:
-            if o in good and len(l["text"]) < 100:
+            note = l["size"] < self.body * 0.85 and len(l["text"].split()) > 6 and l["text"].rstrip().endswith(TERMINAL)
+            if o in good and len(l["text"]) < 100 and not note:
                 self.edge_ids.add(id(l))
         # left margin of body text, to detect paragraph indents
         xs = collections.Counter()
@@ -232,10 +238,16 @@ class Builder:
             return False  # a footnote ("1 Some explanation.") at the very bottom, not a page footer
         if re.fullmatch(r"[\divxlcIVXLC\-–—. ]{1,10}", t):
             return True
-        # "228 PART 5: Title" / "Title 229" / "viii Preface: ..." running heads
-        if re.match(r"^(\d{1,4}|[ivxlc]{1,7})\s+\S", t, re.I) or re.search(r"\S\s+(\d{1,4}|[ivxlc]{1,7})$", t, re.I):
-            if len(t) < 120 and not t.endswith(".") or len(t) < 70:
-                return True
+        # "228 PART 5: Title" / "Title 229" / "viii Preface: ..." running heads. A number must fit the book's page
+        # numbering (a prose line may well end with "around 4"); a roman numeral must be a front-matter one, not "I"/"il"
+        m = re.match(r"^\[?(\d{1,4})\]?\s+\S", t) or re.search(r"\S\s+\[?(\d{1,4})\]?$", t)
+        if m:
+            good = getattr(self, "good_offs", set())
+            if good:
+                return any(abs(self.cur_pno - int(m.group(1)) - o) <= 2 for o in good) and len(t) < 120 or len(t) < 30
+            return len(t) < 120 and not t.endswith(".") or len(t) < 70
+        if re.match(rf"^{ROMAN}\s+\S", t) or re.search(rf"\S\s+{ROMAN}$", t):
+            return len(t) < 120 and not t.endswith(".")
         return False
 
     @staticmethod

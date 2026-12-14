@@ -442,3 +442,25 @@ def test_page_top_continuation_kept_and_lost_prose_reported(tmp_path, dict_dir):
     r = verify(pdf, out)
     assert any("the story went on" in t for _, t in r["dropped_prose"])
     assert not any("generations" in t for _, t in r["dropped_prose"])
+
+
+def test_edge_lines_starting_with_i_or_ending_with_a_number_are_prose(tmp_path, dict_dir):
+    """'I hope ...', 'Il y a ...' or '... around 4' at a page edge are body lines, not running heads with a folio."""
+    doc = pymupdf.open()
+    words = PARA.split()
+    for n in range(8):
+        p = doc.new_page(width=420, height=600)
+        p.insert_text((205, 585), str(n + 11), fontsize=8)          # folio: page index + 11
+        y = 30 if n == 3 else 60
+        if n == 3:
+            p.insert_text((60, y), "Il y a une hiérarchie des ratés qui les situe au plus bas", fontsize=11); y += 16
+        for k in range(30):
+            p.insert_text((60, y), " ".join(words[(k * 9) % 60:(k * 9) % 60 + 9]).lower(), fontsize=11); y += 16
+        if n == 5:
+            p.insert_text((60, 565), "I hope the inflation of the age of wisdom ended around 4", fontsize=11)
+    pdf = str(tmp_path / "edge.pdf"); doc.save(pdf)
+    out = str(tmp_path / "edge.epub")
+    convert(pdf, out, "Edge", "Tester", "en")
+    txt = " ".join(read_epub_text(out).split())
+    assert "Il y a une hiérarchie des ratés" in txt and "ended around 4" in txt
+    assert " 16 " not in f" {txt} "                                   # the folios themselves are still dropped
