@@ -96,3 +96,13 @@ def test_regex_corrections(tmp_path):
     assert "In the 18th century and in 1968 ( 1 ) and 1950s." in " ".join(read_epub_text(out).split())
     with pytest.raises(CorrectionError, match="3 hits, expected 4"):
         correct(src, out, [dict(fx[0], count=4)])
+
+
+def test_drop_inline_elements(tmp_path):
+    src = make_epub(str(tmp_path / "d.epub"), [("a.xhtml", "<p>nos minutes<sub>z </sub>valent cher, <i>x</i>campaign and <sub>2</sub></p>", "")])
+    out = str(tmp_path / "e.epub")
+    assert correct(src, out, [{"drop": "sub", "text": "z", "count": 1}, {"drop": "i", "text": "x", "count": 1}]) == 2
+    t = " ".join(read_epub_text(out).split())
+    assert "nos minutes valent cher, campaign and 2" in t
+    with pytest.raises(CorrectionError, match="drop sub:'q': 0 hits, expected 1"):
+        correct(src, out, [{"drop": "sub", "text": "q"}])

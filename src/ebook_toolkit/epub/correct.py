@@ -8,6 +8,8 @@ The corrections file is JSON: a list whose items are either
   (``"word": true`` restricts it to whole words); or
 - ``{"regex": "(?<!\\d)1 (\\d{3})(?!\\d)", "replace": "1\\1", "count": 40}``: a regular expression, for systematic
   scanning damage (spaced digits, ...), replaced inside single text nodes; or
+- ``{"drop": "sub", "text": "z", "count": 1}``: inline elements of that tag whose whole text is the given text are
+  removed, their tail kept (stray scanner letters, page numbers printed inside the text); or
 - ``{"retag": "pre", "to": "p", "count": 13}``: elements renamed (e.g. footnotes wrongly set as preformatted text),
   applied before the text corrections.
 
@@ -68,6 +70,8 @@ def correct(src, dst, corrections, logf=None):
     finds = [c if "find" in c else dict(c, find=c["regex"]) for c in corrections if isinstance(c, dict) and ("find" in c or "regex" in c)]
     retags = [c for c in corrections if isinstance(c, dict) and "retag" in c]
     rhits = [0] * len(retags)
+    drops = [c for c in corrections if isinstance(c, dict) and "drop" in c]
+    dhits = [0] * len(drops)
     used = dict.fromkeys(pairs, 0)
     hits = [0] * len(finds)
     log = []
@@ -82,6 +86,22 @@ def correct(src, dst, corrections, logf=None):
             continue
         changed = False
         drop = []
+        for k, c in enumerate(drops):
+            for el in list(root.iter()):
+                if (isinstance(el.tag, str) and etree.QName(el).localname == c["drop"]
+                        and norm("".join(el.itertext())) == norm(c["text"])):
+                    parent, tail = el.getparent(), el.tail or ""
+                    inner = "".join(el.itertext())
+                    if inner[-1:].isspace() and not tail[:1].isspace():
+                        tail = " " + tail  # the dropped letters carried the word space
+                    prev = el.getprevious()
+                    if prev is not None:
+                        prev.tail = (prev.tail or "") + (tail or "")
+                    else:
+                        parent.text = (parent.text or "") + (tail or "")
+                    parent.remove(el)
+                    dhits[k] += 1; changed = True
+                    log.append(f"DROP\t{c['drop']}:{c['text']}\t")
         for k, c in enumerate(retags):
             for el in list(root.iter()):
                 if isinstance(el.tag, str) and etree.QName(el).localname == c["retag"]:
@@ -197,6 +217,7 @@ def correct(src, dst, corrections, logf=None):
             files[n] = etree.tostring(root, xml_declaration=True, encoding="utf-8")
     problems = [f"block not found: {k[:80]}" for k, v in used.items() if not v]
     problems += [f"find {c['find'][:60]!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(finds, hits) if h != c.get("count", 1)]
+    problems += [f"drop {c['drop']}:{c['text']!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(drops, dhits) if h != c.get("count", 1)]
     problems += [f"retag {c['retag']!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(retags, rhits) if h != c.get("count", 1)]
     if problems:
         raise CorrectionError("; ".join(problems))
