@@ -146,8 +146,10 @@ class Builder:
             if len(ys) < 3:
                 continue
             l0, l1 = ys[0], ys[1]
+            # a body line continuing the previous page starts in lowercase and spans the text width: never a head
             if (l0["bbox"].y1 < pg.rect.height * 0.13 and len(l0["text"].split()) <= 8 and not l0["text"].endswith(TERMINAL)
-                    and l0["size"] <= self.body * 1.15 and l1["text"][:1].islower()
+                    and l0["size"] <= self.body * 1.15 and l1["text"][:1].islower() and not l0["text"][:1].islower()
+                    and l0["bbox"].width < 0.8 * l1["bbox"].width
                     and l1["bbox"].y0 - l0["bbox"].y1 > -1):
                 self.edge_ids.add(id(l0))
         if self.scanned_doc:
