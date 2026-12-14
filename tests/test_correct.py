@@ -68,3 +68,14 @@ def test_space_deletion_across_inline_markup(tmp_path):
     z = zipfile.ZipFile(out)
     x = next(z.read(n).decode() for n in z.namelist() if n.endswith("a.xhtml"))
     assert "dama<span>g</span>e your machine" in x and "a damage here" in x
+
+
+def test_retag_then_fix_text_inside(tmp_path):
+    src = make_epub(str(tmp_path / "r.epub"), [("a.xhtml", "<pre>A note, liv.XXI here.</pre><pre>Another note.</pre>", "")])
+    out = str(tmp_path / "s.epub")
+    assert correct(src, out, [{"retag": "pre", "to": "p", "count": 2}, {"find": "liv.XXI", "replace": "liv. XXI"}]) == 3
+    z = zipfile.ZipFile(out)
+    x = next(z.read(n).decode() for n in z.namelist() if n.endswith("a.xhtml"))
+    assert "<pre" not in x and "<p>A note, liv. XXI here.</p>" in x
+    with pytest.raises(CorrectionError, match="retag 'pre': 2 hits, expected 3"):
+        correct(src, out, [{"retag": "pre", "to": "p", "count": 3}])

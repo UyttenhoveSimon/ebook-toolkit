@@ -5,7 +5,9 @@ The corrections file is JSON: a list whose items are either
   block children) whose whitespace-normalised text equals the old text gets the new text (``null`` deletes the
   block, e.g. a page number left alone in its paragraph); or
 - ``{"find": "...", "replace": "...", "count": 1}``: a substring replaced inside single text nodes
-  (``"word": true`` restricts it to whole words).
+  (``"word": true`` restricts it to whole words); or
+- ``{"retag": "pre", "to": "p", "count": 13}``: elements renamed (e.g. footnotes wrongly set as preformatted text),
+  applied before the text corrections.
 
 Every correction must apply exactly as expected (a block pair at least once, a find/replace ``count`` times,
 default 1), otherwise nothing is written and the mismatches are reported. Every change is logged.
@@ -61,7 +63,9 @@ def correct(src, dst, corrections, logf=None):
         with open(corrections, encoding="utf-8") as f:
             corrections = json.load(f)
     pairs = {norm(c[0]): c[1] for c in corrections if isinstance(c, list)}
-    finds = [c for c in corrections if isinstance(c, dict)]
+    finds = [c for c in corrections if isinstance(c, dict) and "find" in c]
+    retags = [c for c in corrections if isinstance(c, dict) and "retag" in c]
+    rhits = [0] * len(retags)
     used = dict.fromkeys(pairs, 0)
     hits = [0] * len(finds)
     log = []
@@ -76,6 +80,12 @@ def correct(src, dst, corrections, logf=None):
             continue
         changed = False
         drop = []
+        for k, c in enumerate(retags):
+            for el in list(root.iter()):
+                if isinstance(el.tag, str) and etree.QName(el).localname == c["retag"]:
+                    el.tag = etree.QName(etree.QName(el).namespace, c["to"]).text if etree.QName(el).namespace else c["to"]
+                    rhits[k] += 1; changed = True
+                    log.append(f"RETAG\t{c['retag']}\t{c['to']}")
         for el in root.iter():
             if not isinstance(el.tag, str):
                 continue
@@ -175,6 +185,7 @@ def correct(src, dst, corrections, logf=None):
             files[n] = etree.tostring(root, xml_declaration=True, encoding="utf-8")
     problems = [f"block not found: {k[:80]}" for k, v in used.items() if not v]
     problems += [f"find {c['find'][:60]!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(finds, hits) if h != c.get("count", 1)]
+    problems += [f"retag {c['retag']!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(retags, rhits) if h != c.get("count", 1)]
     if problems:
         raise CorrectionError("; ".join(problems))
     with zipfile.ZipFile(dst, "w") as zo:
