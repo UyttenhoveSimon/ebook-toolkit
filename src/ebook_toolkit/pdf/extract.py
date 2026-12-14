@@ -273,7 +273,7 @@ def _texty(lines):
     """Prose or index entries, not the cells of a numeric table."""
     t = " ".join(l["text"] for l in lines)
     letters = sum(c.isalpha() for c in t); digits = sum(c.isdigit() for c in t)
-    return sum(len(l["text"].split()) for l in lines) / len(lines) >= 2.5 and letters > 2 * digits
+    return sum(len(l["text"].split()) for l in lines) / len(lines) >= 1.8 and letters > 2 * digits
 
 
 def _sub_columns(lines, depth):
