@@ -433,14 +433,14 @@ def test_page_top_continuation_kept_and_lost_prose_reported(tmp_path, dict_dir):
         for k in range(20):
             p.insert_text((60, y), " ".join(words[(k * 9) % 60:(k * 9) % 60 + 9]).lower(), fontsize=11); y += 16
         if n == 3:
-            p.insert_text((60, 585), "7 and then the story went on", fontsize=11)
+            p.insert_text((60, 585), "7 Then The Story Went On Alone", fontsize=11)
     pdf = str(tmp_path / "top.pdf"); doc.save(pdf)
     out = str(tmp_path / "top.epub")
     convert(pdf, out, "Top", "Tester", "en")
     txt = " ".join(read_epub_text(out).split())
     assert "generations of readers, with these wonderful books for" in txt
     r = verify(pdf, out)
-    assert any("the story went on" in t for _, t in r["dropped_prose"])
+    assert any("Story Went On" in t for _, t in r["dropped_prose"])
     assert not any("generations" in t for _, t in r["dropped_prose"])
 
 
@@ -482,3 +482,13 @@ def test_edge_line_continued_by_next_line_is_kept(tmp_path, dict_dir):
     out = str(tmp_path / "cont.epub")
     convert(pdf, out, "Cont", "Tester", "en")
     assert "crosses above a 100 day moving average" in " ".join(read_epub_text(out).split())
+
+
+def test_headlike():
+    from ebook_toolkit.pdf.builder import headlike
+    assert headlike("228 PART 5: Title")
+    assert headlike("The Feature Book 104") and headlike("12 Chapter Three")
+    assert not headlike("speculation. Other publications were listed in Chapter 1")
+    assert not headlike("9 Adapted from James Maccaro, “The Early Chartists:")
+    assert not headlike("[1] The following declarations about the")
+    assert not headlike("Translated into English by Hadding Scott, 2012")

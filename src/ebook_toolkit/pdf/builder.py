@@ -14,6 +14,18 @@ from .text import wordy
 
 SLUG = re.compile(r"\.indd\b|^\s*\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}:\d{2}(:\d{2})?\s*([AP]M)?\s*$")
 
+HEAD_END = {"the", "a", "an", "of", "to", "and", "or", "in", "on", "for", "with", "by", "at", "as", "that", "le", "la", "les",
+            "de", "des", "du", "et", "un", "une", "der", "die", "das", "und"}
+
+
+def headlike(t):
+    """Could this line (folio stripped) be a running head? Not if it reads like a piece of a sentence."""
+    core = re.sub(r"^\[?\d{1,4}\]?\s+|\s+\[?\d{1,4}\]?$", "", t.strip())
+    words = re.findall(r"[^\W\d_]+", core.lower())
+    return bool(core) and not core[:1].islower() and not re.search(r"[“”\"]|[.;:!?]\s+\S", core) \
+        and not (words and words[-1] in HEAD_END) and core.count(",") <= 1 and not (core.count(",") and len(core.split()) > 5)
+
+
 ROMAN = r"(?:(?=[ivx]{2})x{0,3}(?:ix|iv|v?i{0,3})|(?=[IVX]{2})X{0,3}(?:IX|IV|V?I{0,3})|i|v|x)"
 NOTE_MARK = re.compile(r"\s*([|?*†‡°¹²³⁴⁵⁶⁷⁸⁹]|\(?\d{1,3}[).]?\s)")
 
@@ -149,7 +161,7 @@ class Builder:
             l0, l1 = ys[0], ys[1]
             # a body line continuing the previous page starts in lowercase and spans the text width: never a head
             if (l0["bbox"].y1 < pg.rect.height * 0.13 and len(l0["text"].split()) <= 8 and not l0["text"].endswith(TERMINAL)
-                    and l0["size"] <= self.body * 1.15 and l1["text"][:1].islower() and not l0["text"][:1].islower()
+                    and l0["size"] <= self.body * 1.15 and l1["text"][:1].islower() and headlike(l0["text"])
                     and l0["bbox"].width < 0.8 * l1["bbox"].width
                     and l1["bbox"].y0 - l0["bbox"].y1 > -1):
                 self.edge_ids.add(id(l0))
@@ -251,6 +263,8 @@ class Builder:
         if id(l) in getattr(self, "continued", ()):
             return False
         m = re.match(r"^\[?(\d{1,4})\]?\s+\S", t) or re.search(r"\S\s+\[?(\d{1,4})\]?$", t)
+        if m and not headlike(t):
+            return False
         if m:
             good = getattr(self, "good_offs", set())
             if good:
