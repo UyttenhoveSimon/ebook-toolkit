@@ -132,6 +132,13 @@ def merge_dropcaps(lines):
 
 MONOFONT = re.compile(r"Mono|Courier|Consol|Code|Anonymous|Menlo|Inconsolata|Typewriter|LetterGothic|Lucida ?Console|DejaVuSansM", re.I)
 
+MATHFONT = re.compile(r"MTSY|MTMI|CMSY|CMMI|Math|Symbol|MT ?Extra|Euclid", re.I)
+TEXTFONT = re.compile(r"Times|Georgia|Helvetica|Arial|Century|Caledonia|Garamond|Minion|Palatino|Book|Roman|Regular|Serif|Sans|Calibri|Cambria|Verdana|Baskerville|Caslon|Bembo|Sabon|Utopia|Charter|Janson|Plantin", re.I)
+
+
+def _family(font):
+    return re.split(r"[-,+]", re.sub(r"^[A-Z]{6}\+", "", font))[0].replace("MT", "").replace("PS", "").lower()
+
 
 def page_lines(page):
     """Return text lines with geometry and font info."""
@@ -147,8 +154,10 @@ def page_lines(page):
                 s["text"] = t
             sp = ln["spans"]
             nxt = next((s for s in sp[1:] if s["text"].strip()), None)
-            if (nxt is not None and len(sp[0]["text"].strip()) == 1 and sp[1]["text"][:1].isspace() and sp[0]["font"] != nxt["font"]
-                    and abs(sp[0]["size"] - nxt["size"]) <= 0.2 * nxt["size"] and not sp[0]["text"].strip().isdigit()):
+            ch = sp[0]["text"].strip()
+            if (nxt is not None and len(ch) == 1 and sp[1]["text"][:1].isspace() and _family(sp[0]["font"]) != _family(nxt["font"])
+                    and abs(sp[0]["size"] - nxt["size"]) <= 0.2 * nxt["size"] and not ch.isdigit() and ch not in ",.;:=+-–—()[]/'\"’"
+                    and not MATHFONT.search(nxt["font"]) and not (ch.isalpha() and TEXTFONT.search(sp[0]["font"]))):
                 sp[0]["text"] = "•"  # icon from a picture font used as a bullet
             spans = [s for s in ln["spans"] if s["text"].strip()]
             if not spans or re.fullmatch(r"\s*(\S)(?:\s*\1){5,}\s*", "".join(s["text"] for s in spans)):

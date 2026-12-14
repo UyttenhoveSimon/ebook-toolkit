@@ -378,7 +378,7 @@ def test_sidebar_becomes_an_aside_after_the_paragraph(tmp_path, dict_dir):
         for j, t in enumerate(["The robber barons", "cut costs and prices.", "Free market mergers", "promote efficiency."]):
             y = 140 + j * 14
             if j % 2 == 0:
-                p.insert_text((300, y), "i", fontsize=10, fontname="tiro")
+                p.insert_text((300, y), "l", fontsize=10, fontname="zadb")
                 p.insert_text((308, y), " ", fontsize=10)
             p.insert_text((314, y), t, fontsize=10)
     path = str(tmp_path / "side.pdf"); doc.save(path)
