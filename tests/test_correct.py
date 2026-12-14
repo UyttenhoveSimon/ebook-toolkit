@@ -79,3 +79,10 @@ def test_retag_then_fix_text_inside(tmp_path):
     assert "<pre" not in x and "<p>A note, liv. XXI here.</p>" in x
     with pytest.raises(CorrectionError, match="retag 'pre': 2 hits, expected 3"):
         correct(src, out, [{"retag": "pre", "to": "p", "count": 3}])
+
+
+def test_space_in_find_matches_source_line_breaks(tmp_path):
+    src = make_epub(str(tmp_path / "w.epub"), [("a.xhtml", "<p>Thefirstknown Jews in Romein\n161BC,were here.</p>", "")])
+    out = str(tmp_path / "x.epub")
+    assert correct(src, out, [{"find": "Romein 161BC,were", "replace": "Rome in 161BC, were"}]) == 1
+    assert "Rome in 161BC, were here." in " ".join(read_epub_text(out).split())

@@ -109,17 +109,23 @@ def correct(src, dst, corrections, logf=None):
                     if attr == "text" and tag in SKIP:
                         continue
                     v = getattr(el, attr)
-                    if v and c["find"] in v:
+                    if not v:
+                        continue
+                    if " " in c["find"] or c.get("word"):
+                        # a space in the find string matches any run of whitespace (source line breaks)
+                        pat = r"\s+".join(re.escape(x) for x in c["find"].split(" "))
                         if c.get("word"):
-                            rx = re.compile(rf"(?<![\w’'-]){re.escape(c['find'])}(?![\w’'-])")
-                            nv, n_ = rx.subn(lambda m, r=c["replace"]: r, v)
-                        else:
-                            nv, n_ = v.replace(c["find"], c["replace"]), v.count(c["find"])
-                        if n_:
-                            hits[k] += n_
-                            setattr(el, attr, nv)
-                            changed = True
-                            log.append(f"FIND\t{c['find']}\t{c['replace']}")
+                            pat = rf"(?<![\w’'-]){pat}(?![\w’'-])"
+                        nv, n_ = re.subn(pat, lambda m, r=c["replace"]: r, v)
+                    elif c["find"] in v:
+                        nv, n_ = v.replace(c["find"], c["replace"]), v.count(c["find"])
+                    else:
+                        continue
+                    if n_:
+                        hits[k] += n_
+                        setattr(el, attr, nv)
+                        changed = True
+                        log.append(f"FIND\t{c['find']}\t{c['replace']}")
         for el in drop:
             parent, tail = el.getparent(), el.tail
             if tail and tail.strip():
