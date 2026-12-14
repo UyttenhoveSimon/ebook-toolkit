@@ -145,9 +145,14 @@ def page_lines(page):
                 if SYMFONT.search(s["font"]) and t.strip():
                     t = "• "
                 s["text"] = t
+            sp = ln["spans"]
+            nxt = next((s for s in sp[1:] if s["text"].strip()), None)
+            if (nxt is not None and len(sp[0]["text"].strip()) == 1 and sp[1]["text"][:1].isspace() and sp[0]["font"] != nxt["font"]
+                    and abs(sp[0]["size"] - nxt["size"]) <= 0.2 * nxt["size"] and not sp[0]["text"].strip().isdigit()):
+                sp[0]["text"] = "•"  # icon from a picture font used as a bullet
             spans = [s for s in ln["spans"] if s["text"].strip()]
-            if not spans:
-                continue
+            if not spans or re.fullmatch(r"\s*(\S)(?:\s*\1){5,}\s*", "".join(s["text"] for s in spans)):
+                continue  # no text, or an ornament rule from a dingbat font ("33333333", "********")
             text = re.sub(r"\s+", " ", "".join(s["text"] for s in ln["spans"])).strip()
             text = re.sub(r"(ﬃ|ﬄ|ﬁ|ﬂ|ﬀ) (?=[a-zà-ÿ])", r"\1", text)
             text = text.translate(LIGS)
@@ -195,25 +200,42 @@ def order_columns(lines, rect):
     if len(hz) < 12:
         return lines
     w = rect.width
-    for x in sorted(range(int(w * 0.3), int(w * 0.7) + 1), key=lambda v: abs(v - w / 2)):
+    for x in sorted(range(int(w * 0.2), int(w * 0.8) + 1), key=lambda v: abs(v - w / 2)):
         cross = [l for l in hz if l["bbox"].x0 < x < l["bbox"].x1]
         left = [l for l in hz if l["bbox"].x1 <= x]
         right = [l for l in hz if l["bbox"].x0 >= x]
-        if len(left) < 6 or len(right) < 6 or min(len(left), len(right)) < 0.4 * max(len(left), len(right)):
+        if min(len(left), len(right)) < 4:
             continue
         if cross and max(l["bbox"].y1 for l in cross) > min(l["bbox"].y0 for l in left + right) + 1:
             continue
         lw = max(l["bbox"].x1 for l in left) - min(l["bbox"].x0 for l in left)
         rw = max(l["bbox"].x1 for l in right) - min(l["bbox"].x0 for l in right)
-        if lw < 0.25 * w or rw < 0.25 * w:
+        aside = None
+        few = min(len(left), len(right)) < 0.4 * max(len(left), len(right))
+        if min(lw, rw) < 0.25 * w or (few and min(lw, rw) < 0.6 * max(lw, rw)):
+            # a narrow column next to a wide one: a sidebar ("Guess what?", margin summaries)
+            narrow, wide, nw = (left, right, lw) if lw < rw else (right, left, rw)
+            if nw < 0.1 * w or max(lw, rw) < 0.45 * w or len(narrow) < 4:
+                continue
+            aside = narrow
+        elif len(left) < 6 or len(right) < 6 or min(len(left), len(right)) < 0.4 * max(len(left), len(right)):
             continue
         # the two columns must overlap vertically (side by side, not stacked)
         lo = max(min(l["bbox"].y0 for l in left), min(l["bbox"].y0 for l in right))
         hi = min(max(l["bbox"].y1 for l in left), max(l["bbox"].y1 for l in right))
-        if hi - lo < 0.5 * (max(l["bbox"].y1 for l in hz) - min(l["bbox"].y0 for l in hz)):
+        if aside is not None:
+            ah = max(l["bbox"].y1 for l in aside) - min(l["bbox"].y0 for l in aside)
+            if hi - lo < 0.8 * ah:
+                continue
+        elif hi - lo < 0.5 * (max(l["bbox"].y1 for l in hz) - min(l["bbox"].y0 for l in hz)):
             continue
         key = lambda l: (l["bbox"].y0, l["bbox"].x0)
         others = [l for l in lines if l not in hz]
+        if aside is not None:
+            for l in aside:
+                l["aside"] = True
+            main = right if aside is left else left
+            return sorted(cross, key=key) + sorted(main, key=key) + sorted(aside, key=key) + others
         return sorted(cross, key=key) + sorted(left, key=key) + sorted(right, key=key) + others
     return lines
 

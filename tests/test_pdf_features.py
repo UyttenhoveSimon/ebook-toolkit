@@ -356,3 +356,37 @@ def test_two_column_index_reads_column_by_column(tmp_path, dict_dir):
         q.insert_text((60, 60 + k * 15), l, fontsize=11)
     lines = page_lines(q)
     assert order_columns(lines, q.rect) == lines
+
+
+def test_sidebar_becomes_an_aside_after_the_paragraph(tmp_path, dict_dir):
+    import random
+    rnd = random.Random(11)
+    words = BODY.split()
+    L = []
+    while len(L) < 60:                                   # main column lines 200-240 pt wide, the sidebar starts at 300
+        line = " ".join(rnd.choice(words) for _ in range(12))
+        if 200 < pymupdf.get_text_length(line, fontsize=10) < 240:
+            L.append(line)
+    doc = pymupdf.open()
+    k = 0
+    for pno in range(2):
+        p = doc.new_page(width=W, height=H)
+        p.insert_text((150, 50), "33333333", fontsize=11)                        # ornament from a dingbat font
+        for j in range(25):
+            p.insert_text((40, 80 + j * 18), L[k], fontsize=10); k += 1
+        p.insert_text((300, 120), "Guess what?", fontsize=12, fontname="hebo")
+        for j, t in enumerate(["The robber barons", "cut costs and prices.", "Free market mergers", "promote efficiency."]):
+            y = 140 + j * 14
+            if j % 2 == 0:
+                p.insert_text((300, y), "i", fontsize=10, fontname="tiro")
+                p.insert_text((308, y), " ", fontsize=10)
+            p.insert_text((314, y), t, fontsize=10)
+    path = str(tmp_path / "side.pdf"); doc.save(path)
+    out = str(tmp_path / "side.epub")
+    convert(path, out, "S", "A", "en")
+    import zipfile
+    html = "".join(zipfile.ZipFile(out).read(n).decode() for n in zipfile.ZipFile(out).namelist() if n.endswith(".xhtml"))
+    txt = re.sub(r"<div class=\"aside\">.*?</div>", " ", html, flags=re.S)
+    assert " ".join(L[20:30]) in " ".join(re.sub(r"<[^>]+>", " ", txt).split())   # main text unbroken across the page
+    assert html.count('<div class="aside">') == 2 and "<p>• The robber barons cut costs and prices.</p>" in html
+    assert "33333333" not in html

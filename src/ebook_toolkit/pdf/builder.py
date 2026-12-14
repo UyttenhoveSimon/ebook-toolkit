@@ -316,6 +316,24 @@ class Builder:
         # never touch words glued to digits or inside URLs
         return re.sub(r"(?<![\w/@.])[^\W\d_]+(?![\w/@])", sub, text)
 
+    def aside_paras(self, lines):
+        """Sidebar lines -> paragraphs: a new one after a vertical gap, a bullet or a heading-sized line."""
+        steps = sorted(b["bbox"].y0 - a["bbox"].y0 for a, b in zip(lines, lines[1:]) if 0 < b["bbox"].y0 - a["bbox"].y0)
+        pitch = steps[len(steps) // 4] if steps else 0
+        paras, prev = [], None
+        for l in lines:
+            t = html.escape(l["text"])
+            new = (prev is None or l["bbox"].y0 - prev["bbox"].y0 > 1.5 * pitch or t.startswith("•")
+                   or l["size"] > self.body * 1.15 or prev["size"] > self.body * 1.15 or (prev is not None and l is not prev and l["bbox"].y0 < prev["bbox"].y0))
+            if new or not paras:
+                paras.append(t)
+            elif re.search(r"\w[-\u00ad]$", paras[-1]) and t[:1].islower():
+                paras[-1] = paras[-1][:-1] + t
+            else:
+                paras[-1] += " " + t
+            prev = l
+        return paras
+
     @staticmethod
     def code_block(lines):
         """<pre> from monospace lines: indentation from x, blank lines from vertical gaps."""
@@ -395,6 +413,7 @@ class Builder:
         prev = None
         pending_bullet = False
         notes = []  # small-print notes, emitted after the paragraph they interrupt
+        asides = []  # sidebar lines, emitted as a box after the paragraph they interrupt
 
         def unhyph(m):
             a, b = m.group(1), m.group(2)
@@ -421,6 +440,10 @@ class Builder:
             for n in notes:
                 cur.append(f'<p class="note">{n["text"]}</p>')
             notes.clear()
+            for pg in sorted({p_ for p_, _ in asides}):
+                group = [l_ for p_, l_ in asides if p_ == pg]
+                cur.append('<div class="aside">' + "".join(f"<p>{a}</p>" for a in self.aside_paras(group)) + "</div>")
+            asides.clear()
 
         for pno, page in enumerate(self.doc):
             if pno in toc_pages and (cur or para):
@@ -476,6 +499,9 @@ class Builder:
                     flush()
                     cur.append(f'<p class="toc">{html.escape(raw)}</p>')
                     prev = None
+                    continue
+                if l.get("aside"):
+                    asides.append((pno, l))
                     continue
                 if l.get("mono") and self.code_ok and not is_cap:
                     if not (para and para.get("code")):
