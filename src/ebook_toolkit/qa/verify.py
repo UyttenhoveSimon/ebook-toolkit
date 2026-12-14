@@ -35,7 +35,8 @@ def verify(pdf, epub):
                 # a dropped line reading like prose, not repeated elsewhere and absent from the EPUB = lost text
                 lt = toks(l["text"])
                 sh = [tuple(lt[i:i+K]) for i in range(len(lt)-K+1)]
-                if (len(re.findall(r"[^\W\d_]{2,}", l["text"])) >= 5 and heads[b.head_key(l["text"])] < 3 and sh
+                inside = l["bbox"].y1 <= h + 1 and l["bbox"].y0 >= -1 and l["size"] >= b.body * 0.75  # not a chart label
+                if (inside and len(re.findall(r"[^\W\d_]{2,}", l["text"])) >= 5 and heads[b.head_key(l["text"])] < 3 and sh
                         and sum(s in eshing for s in sh) < 0.5 * len(sh)):
                     prose.append((pno + 1, l["text"].strip()[:80]))
         raw_words += sum(len(l["text"].split()) for l in b.pages[pno])
