@@ -22,7 +22,7 @@ def headlike(t):
     """Could this line (folio stripped) be a running head? Not if it reads like a piece of a sentence."""
     core = re.sub(r"^\[?\d{1,4}\]?\s+|\s+\[?\d{1,4}\]?$", "", t.strip())
     words = re.findall(r"[^\W\d_]+", core.lower())
-    return bool(core) and not core[:1].islower() and not re.search(r"[“”\"]|[.;:!?]\s+\S", core) \
+    return bool(core) and not core[:1].islower() and not re.search(r"[“”\"]|[.;!?]\s+\S", core) \
         and not (words and words[-1] in HEAD_END) and core.count(",") <= 1 and not (core.count(",") and len(core.split()) > 5)
 
 
