@@ -1,4 +1,5 @@
 import json
+import zipfile
 
 import pytest
 from conftest import make_epub, read_epub_text
@@ -58,3 +59,12 @@ def test_null_pair_deletes_the_block(tmp_path):
     assert correct(src, out, [["[111]", None], ["[112]", None]], log) == 2
     t = " ".join(read_epub_text(out).split())
     assert "[111]" not in t and "[112]" not in t and "before" in t and "tail text" in t
+
+
+def test_space_deletion_across_inline_markup(tmp_path):
+    src = make_epub(str(tmp_path / "s.epub"), [("a.xhtml", "<p>may dama<span>g</span>\ne your machine</p><p>a damag e here</p>", "")])
+    out = str(tmp_path / "t.epub")
+    assert correct(src, out, [{"find": "damag e", "replace": "damage", "count": 2}]) == 2
+    z = zipfile.ZipFile(out)
+    x = next(z.read(n).decode() for n in z.namelist() if n.endswith("a.xhtml"))
+    assert "dama<span>g</span>e your machine" in x and "a damage here" in x

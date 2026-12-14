@@ -37,6 +37,15 @@ def _space_insert(c):
     return k if r[k] == " " and r[:k] + r[k + 1:] == f else None
 
 
+def _space_delete(c):
+    """index of the space the replacement removes from the find string, else None"""
+    f, r = c["find"], c["replace"]
+    if len(f) != len(r) + 1:
+        return None
+    k = next((i for i in range(len(r)) if f[i] != r[i]), len(r))
+    return k if f[k] == " " and f[:k] + f[k + 1:] == r else None
+
+
 def _segments(el):
     """(node, attribute) text pieces of a block in reading order"""
     yield el, "text"
@@ -110,9 +119,35 @@ def correct(src, dst, corrections, logf=None):
                 else:
                     parent.text = (parent.text or "") + tail
             parent.remove(el)
-        # space insertions whose occurrence straddles inline markup ("of<i>Relaxation</i>")
+        # space insertions/deletions whose occurrence straddles inline markup ("of<i>Relaxation</i>", "dama<span>g</span> e")
         for k, c in enumerate(finds):
             pos = _space_insert(c)
+            dpos = _space_delete(c) if pos is None else None
+            if dpos is not None:
+                rx = re.compile(re.escape(c["find"][:dpos]) + r"\s+" + re.escape(c["find"][dpos + 1:]))
+                for el in root.iter():
+                    if not isinstance(el.tag, str) or etree.QName(el).localname.lower() not in BLOCKS:
+                        continue
+                    if any(isinstance(ch.tag, str) and etree.QName(ch).localname.lower() in BLOCKS for ch in el):
+                        continue
+                    while True:
+                        segs = list(_segments(el))
+                        full = "".join(getattr(o, a) or "" for o, a in segs)
+                        m = rx.search(full)
+                        if not m:
+                            break
+                        a0 = m.start() + dpos
+                        a1 = a0 + len(re.match(r"\s+", full[a0:]).group(0))
+                        off = 0
+                        for o, a in segs:
+                            t = getattr(o, a) or ""
+                            lo, hi = max(a0, off), min(a1, off + len(t))
+                            if lo < hi:
+                                setattr(o, a, t[:lo - off] + t[hi - off:])
+                            off += len(t)
+                        hits[k] += 1; changed = True
+                        log.append(f"FIND*\t{c['find']}\t{c['replace']}")
+                continue
             if pos is None:
                 continue
             for el in root.iter():
