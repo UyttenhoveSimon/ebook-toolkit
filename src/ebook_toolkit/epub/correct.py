@@ -111,6 +111,11 @@ def _prepare(finds):
     return prep, index, always
 
 
+def _node_texts(el, tag):
+    """the element's own text and tail that find entries may change"""
+    return [v for a, v in (("text", el.text), ("tail", el.tail)) if v and not (a == "text" and tag in SKIP)]
+
+
 def _candidates(prep, texts):
     """entries that may apply to these texts, in list order (applying order is part of the result)"""
     _, index, always = prep
@@ -191,9 +196,7 @@ def correct(src, dst, corrections, logf=None):
                     used[t] += 1; changed = True
                     log.append(f"BLOCK\t{t}\t{pairs[t]}")
                     continue
-            def _texts():
-                return [v for a, v in (("text", el.text), ("tail", el.tail)) if v and not (a == "text" and tag in SKIP)]
-            todo = _candidates(prep, _texts())
+            todo = _candidates(prep, _node_texts(el, tag))
             while todo:
                 k = todo.pop(0)
                 c = finds[k]
@@ -220,7 +223,7 @@ def correct(src, dst, corrections, logf=None):
                         setattr(el, attr, nv)
                         changed = True
                         # the new text may now hold what a later entry looks for: refresh the candidates
-                        todo = [j for j in _candidates(prep, _texts()) if j > k]
+                        todo = [j for j in _candidates(prep, _node_texts(el, tag)) if j > k]
                         log.append(f"FIND\t{c['find']}\t{c['replace']}")
         for el in drop:
             parent, tail = el.getparent(), el.tail
