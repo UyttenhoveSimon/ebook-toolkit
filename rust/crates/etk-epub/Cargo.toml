@@ -16,6 +16,8 @@ mupdf = { version = "0.8.0", default-features = false, features = ["base14-fonts
 percent-encoding = "2.3.2"
 regex = "1.13.2"
 serde_json = "1.0.157"
+tempfile = "3.27.0"
+unicode-normalization = "0.1.26"
 uuid = { version = "1.29.3", features = ["v5"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 

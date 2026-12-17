@@ -6,6 +6,8 @@ pub mod extract;
 pub mod layout;
 pub mod mu;
 pub mod ocrfix;
+pub mod preview;
 pub(crate) mod py;
 pub mod text;
+pub mod verify;
 pub mod writer;

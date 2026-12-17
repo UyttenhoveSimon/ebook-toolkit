@@ -143,7 +143,7 @@ pub struct Builder<'a> {
     lang: String,
     pub images: Vec<(String, Vec<u8>)>,
     pub pages: Vec<Vec<PLine>>,
-    rects: Vec<Rect>,
+    pub rects: Vec<Rect>,
     cache: Cache,
     pub body: f64,
     /// no text at all: Python's body is then the int 10
@@ -654,7 +654,7 @@ impl<'a> Builder<'a> {
     }
 
     /// Fix classic OCR confusions (c/e, l/t, rn/m, ...) and lost spaces in an assembled paragraph.
-    fn ocr_text(&mut self, text: &str) -> String {
+    pub fn ocr_text(&mut self, text: &str) -> String {
         let dic = load_dict(&self.lang);
         if dic.is_empty() {
             return text.to_string();
@@ -859,7 +859,7 @@ impl<'a> Builder<'a> {
         m.map(|x| x as f32)
     }
 
-    fn page_figs(&self, page: &mupdf::Page, pno: usize) -> Res<(Vec<Rect>, RotMap)> {
+    pub fn page_figs(&self, page: &mupdf::Page, pno: usize) -> Res<(Vec<Rect>, RotMap)> {
         let h = self.rects[pno].height();
         let lines: Vec<PLine> = self.pages[pno]
             .iter()

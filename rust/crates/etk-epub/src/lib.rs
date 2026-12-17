@@ -1,4 +1,5 @@
 //! EPUB reading and checking.
+pub mod analyze;
 pub mod check;
 pub mod correct;
 pub mod css;
