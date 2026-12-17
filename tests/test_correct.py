@@ -131,4 +131,5 @@ def test_line_break_hyphen_across_inline_markup(tmp_path):
     src = make_epub(str(tmp_path / "h.epub"), [("a.xhtml", "<p><i>these tribu-</i> <i>nals</i> and pro- tests</p>", "")])
     out = str(tmp_path / "i.epub")
     assert correct(src, out, [{"find": "tribu- nals", "replace": "tribunals"}, {"find": "pro- tests", "replace": "protests"}]) == 2
-    assert "these tribunals and protests" in " ".join(read_epub_text(out).split())
+    x = zipfile.ZipFile(out).read("OEBPS/a.xhtml").decode()
+    assert "<i>these tribu</i><i>nals</i> and protests" in x
