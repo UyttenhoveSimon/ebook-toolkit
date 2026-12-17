@@ -1,0 +1,553 @@
+[
+ {
+  "name": "test_convert_text_book_1",
+  "pdf": "pdf_11a634437ea7.pdf",
+  "title": "A Tale",
+  "author": "Anon",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 2,
+   "words": 798,
+   "body": 11.0,
+   "running": 1
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "455abeed6fd9adc0ee95ecef7b923838203f2353985313f97357be5c5ef5f365",
+   "OEBPS/images/img0000.png": "6abd141a6a30bc86b9ca96b0650192b46190d7a9f443c2ab5f530e0936bf59e3",
+   "OEBPS/images/img0001.png": "6d71a2456c5d4d58a40be197aa31b951af34c8224fba7c946585888331b612d6",
+   "OEBPS/cover.xhtml": "8a4f7335bdcdea9fa55a754314c892aa532aab344ca81926cd71f8d33bd5d73a",
+   "OEBPS/ch000.xhtml": "8629b87559d4ed9e2e1331b1681b73d31507fe2a35fa58a6f1e59f5278394c4b",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "89fc482d86ae6d3481626f9b8812c3adb55cf11c6d6261076fd51b033fa9516e"
+  }
+ },
+ {
+  "name": "test_verify_report_1",
+  "pdf": "pdf_aa79c6085593.pdf",
+  "title": "A Tale",
+  "author": "Anon",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 2,
+   "words": 798,
+   "body": 11.0,
+   "running": 1
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "455abeed6fd9adc0ee95ecef7b923838203f2353985313f97357be5c5ef5f365",
+   "OEBPS/images/img0000.png": "6abd141a6a30bc86b9ca96b0650192b46190d7a9f443c2ab5f530e0936bf59e3",
+   "OEBPS/images/img0001.png": "6d71a2456c5d4d58a40be197aa31b951af34c8224fba7c946585888331b612d6",
+   "OEBPS/cover.xhtml": "8a4f7335bdcdea9fa55a754314c892aa532aab344ca81926cd71f8d33bd5d73a",
+   "OEBPS/ch000.xhtml": "8629b87559d4ed9e2e1331b1681b73d31507fe2a35fa58a6f1e59f5278394c4b",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "89fc482d86ae6d3481626f9b8812c3adb55cf11c6d6261076fd51b033fa9516e"
+  }
+ },
+ {
+  "name": "test_scanned_book_and_ocr_fix_1",
+  "pdf": "pdf_f7caef0480fb.pdf",
+  "title": "Scan",
+  "author": "Anon",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 1,
+   "words": 648,
+   "body": 11.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "3270f3358e08753a61acee68e0b716055adb12e046773b57101116c0c4484f91",
+   "OEBPS/images/img0000.png": "6d6621bf03108f20322307219ac08598d52ff2dbc732aee188423c8c717ae0f4",
+   "OEBPS/cover.xhtml": "db00e2c7545754781f1e1e987afdaf133511a4973a2aedcd5aa70904a2c31303",
+   "OEBPS/ch000.xhtml": "57da3c026c1b6f5991ee0d863e49ca9d4f5bcb94447961bfce4b9b7b34c9ae7a",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "1a0270595ab0609cba7a0f6d66beca8a53b14858c0039b9c2905417947078829"
+  }
+ },
+ {
+  "name": "test_parallel_extraction_matches_serial_1",
+  "pdf": "pdf_6b7899b3b915.pdf",
+  "title": "T",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 3,
+   "images": 2,
+   "words": 7164,
+   "body": 11.0,
+   "running": 8
+  },
+  "jobs": "1",
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "455abeed6fd9adc0ee95ecef7b923838203f2353985313f97357be5c5ef5f365",
+   "OEBPS/images/img0000.png": "6abd141a6a30bc86b9ca96b0650192b46190d7a9f443c2ab5f530e0936bf59e3",
+   "OEBPS/images/img0001.png": "6d71a2456c5d4d58a40be197aa31b951af34c8224fba7c946585888331b612d6",
+   "OEBPS/cover.xhtml": "2fe86d1dece8e55bf5fa9825d3a7d7be7dff1476e1950d0f5a2bd10f5f1bf10a",
+   "OEBPS/ch000.xhtml": "588227c47fddb27fbd827267a8b2d2fbe4949b4769bc071e273c57d41149da3b",
+   "OEBPS/ch001.xhtml": "73e16da2bc5d1042d0844320bc1aa0fbdfb4cb5efce08ed70c6d979236160fcb",
+   "OEBPS/ch002.xhtml": "30647c7e23a09e4dcd163c98ad22c4494f630516b6208306f9d2b38a0e76f406",
+   "OEBPS/nav.xhtml": "1733a58c8edf44ce618e6ef566fcd923c15e649d0d36d840079693fca675febd",
+   "OEBPS/content.opf": "10e260ceb269c7a1cec3156c13b6a78084fd4f3eabd0172a983a78290cd3a45f"
+  }
+ },
+ {
+  "name": "test_parallel_extraction_matches_serial_2",
+  "pdf": "pdf_8e2f3f28251e.pdf",
+  "title": "T",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 3,
+   "images": 2,
+   "words": 7164,
+   "body": 11.0,
+   "running": 8
+  },
+  "jobs": "2",
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "455abeed6fd9adc0ee95ecef7b923838203f2353985313f97357be5c5ef5f365",
+   "OEBPS/images/img0000.png": "6abd141a6a30bc86b9ca96b0650192b46190d7a9f443c2ab5f530e0936bf59e3",
+   "OEBPS/images/img0001.png": "6d71a2456c5d4d58a40be197aa31b951af34c8224fba7c946585888331b612d6",
+   "OEBPS/cover.xhtml": "2fe86d1dece8e55bf5fa9825d3a7d7be7dff1476e1950d0f5a2bd10f5f1bf10a",
+   "OEBPS/ch000.xhtml": "588227c47fddb27fbd827267a8b2d2fbe4949b4769bc071e273c57d41149da3b",
+   "OEBPS/ch001.xhtml": "73e16da2bc5d1042d0844320bc1aa0fbdfb4cb5efce08ed70c6d979236160fcb",
+   "OEBPS/ch002.xhtml": "30647c7e23a09e4dcd163c98ad22c4494f630516b6208306f9d2b38a0e76f406",
+   "OEBPS/nav.xhtml": "1733a58c8edf44ce618e6ef566fcd923c15e649d0d36d840079693fca675febd",
+   "OEBPS/content.opf": "10e260ceb269c7a1cec3156c13b6a78084fd4f3eabd0172a983a78290cd3a45f"
+  }
+ },
+ {
+  "name": "test_rotated_table_becomes_image_1",
+  "pdf": "pdf_c1818c429971.pdf",
+  "title": "T",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 3,
+   "words": 797,
+   "body": 11.0,
+   "running": 1
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "455abeed6fd9adc0ee95ecef7b923838203f2353985313f97357be5c5ef5f365",
+   "OEBPS/images/img0000.png": "6abd141a6a30bc86b9ca96b0650192b46190d7a9f443c2ab5f530e0936bf59e3",
+   "OEBPS/images/img0001.png": "6d71a2456c5d4d58a40be197aa31b951af34c8224fba7c946585888331b612d6",
+   "OEBPS/images/img0002.png": "bee0ec36af203f92eee7f38f5e51d989c454aa33b1fd2162849b5d56f4ddce56",
+   "OEBPS/cover.xhtml": "2fe86d1dece8e55bf5fa9825d3a7d7be7dff1476e1950d0f5a2bd10f5f1bf10a",
+   "OEBPS/ch000.xhtml": "58e427485f8f8afd8237125f0c2fb8d4f37a67a1c44c01367d8882d1a85a9fb0",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "d43556bffe27711b59d1f032c8240e5f9057ab9ef0a95e59f85797ea1ce2efd9"
+  }
+ },
+ {
+  "name": "test_convert_cli_1",
+  "pdf": "pdf_261e905f475c.pdf",
+  "title": "T",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 330,
+   "body": 11.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "455abeed6fd9adc0ee95ecef7b923838203f2353985313f97357be5c5ef5f365",
+   "OEBPS/cover.xhtml": "2fe86d1dece8e55bf5fa9825d3a7d7be7dff1476e1950d0f5a2bd10f5f1bf10a",
+   "OEBPS/ch000.xhtml": "8af3d9bc80c23063848b553a7171ecde6b22aecd0e3af5bf11f2627f01205844",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "85f7b77c3e7d166b692aa82165ec5d4eb275a7b190738da621f7c910562f6e62"
+  }
+ },
+ {
+  "name": "test_no_outline_falls_back_to_chunks_1",
+  "pdf": "pdf_bf8ec04ab741.pdf",
+  "title": "T",
+  "author": "A",
+  "lang": "fr",
+  "stats": {
+   "chapters": 1,
+   "images": 2,
+   "words": 490,
+   "body": 11.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "455abeed6fd9adc0ee95ecef7b923838203f2353985313f97357be5c5ef5f365",
+   "OEBPS/images/img0000.png": "6abd141a6a30bc86b9ca96b0650192b46190d7a9f443c2ab5f530e0936bf59e3",
+   "OEBPS/images/img0001.png": "6d71a2456c5d4d58a40be197aa31b951af34c8224fba7c946585888331b612d6",
+   "OEBPS/cover.xhtml": "2fe86d1dece8e55bf5fa9825d3a7d7be7dff1476e1950d0f5a2bd10f5f1bf10a",
+   "OEBPS/ch000.xhtml": "01865614ca14c0a2d9378e11572a607e20501c2fd866140775465a7a72af49c5",
+   "OEBPS/nav.xhtml": "1b8e6163d60cfb7377186e22a6f1000b6471b09f993363b04d8e782b33987615",
+   "OEBPS/content.opf": "d8d89fd90ed4ebc0dfcc9507b2e979d8df26fd2e998e260f8c0912dff4987c22"
+  }
+ },
+ {
+  "name": "test_features_1",
+  "pdf": "pdf_001748a4995d.pdf",
+  "title": "Features",
+  "author": "Tester",
+  "lang": "en",
+  "stats": {
+   "chapters": 4,
+   "images": 3,
+   "words": 629,
+   "body": 11.0,
+   "running": 2
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "979b89d7b1810711349197a03dd1dff82ebcec8b7a574832e281eb4ff1b42f37",
+   "OEBPS/images/img0000.png": "d0753fc0dbc707078724eca2f657a178f5f2fdea4325437c275b6fefaa2b7b9a",
+   "OEBPS/images/img0001.png": "d1504c6c65a0495b793a96207ff36c7bcbbfd2a9f4064c2525ae7d7b4a5a6cb0",
+   "OEBPS/images/img0002.png": "4c00b362a4e7a37f92e133ab1f80142c3e7d14845f6d0c9448f734daac6b7469",
+   "OEBPS/cover.xhtml": "c43e2ddf39a6ae8a1d17e2f8f46144c486037cc212b8e9cb14675ac3df1be0a0",
+   "OEBPS/ch000.xhtml": "746265cdab739cc9a7e5bd836466dda8ba7e7928c81125335c0deb49a269d4a6",
+   "OEBPS/ch001.xhtml": "eb7e2af33d78620f06c7899f3845924c740bf48553d5d5621a09065457c5b6cd",
+   "OEBPS/ch002.xhtml": "2a7bc8bb21e4b1ea0ed5bff1b5fc1227114d0593e27f7acf04f975402cf8b687",
+   "OEBPS/ch003.xhtml": "0eec48fd168ebb5c66b6c2619119702b6e93b86272f89516e0c513e55b2762bd",
+   "OEBPS/nav.xhtml": "9e03a9047db57128a42d7773e6a70cd3d5f4454d303279fcb01ce719b57cec22",
+   "OEBPS/content.opf": "d70dd42e2053c5cbcc098e4f1273c7800d6d25c4497e4e8575b6b2b7e9dcd23b"
+  }
+ },
+ {
+  "name": "test_doc_level_repairs_1",
+  "pdf": "pdf_366e6657d19e.pdf",
+  "title": "L",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 760,
+   "body": 8.0,
+   "running": 2
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "383021b4f2064efa4dda6f4d3e2f2907012de719b724537e016e78ff7dac080d",
+   "OEBPS/cover.xhtml": "9b2c71124b4e45585fc5c1c7845b0d4bb1d00f0242eb6e1896e5e4bbb092d10b",
+   "OEBPS/ch000.xhtml": "064c63a479f20eb0d4098f9a37199d200adc5cbd3b2e5a4c010be62b18145304",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "937e4cc9818e95e6b6dd536b2b034cea68b130dbcf21caaca625ed5dd52df425"
+  }
+ },
+ {
+  "name": "test_scanned_headings_and_notes_1",
+  "pdf": "pdf_ea61c30dc083.pdf",
+  "title": "S",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 1,
+   "words": 450,
+   "body": 11.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "3270f3358e08753a61acee68e0b716055adb12e046773b57101116c0c4484f91",
+   "OEBPS/images/img0000.png": "6d6621bf03108f20322307219ac08598d52ff2dbc732aee188423c8c717ae0f4",
+   "OEBPS/cover.xhtml": "b73e55f4f09e76183450609f820eb29e0157c421e6d5b1a141fcabb95c0b501a",
+   "OEBPS/ch000.xhtml": "3c6ac6bdbc2c0442cf99d2f16a0549050ad6b16c33451cfe0f8b386e908865f9",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "e44751edd1b9803feac40bdd84c85c4629082dadb24bb6ba83cebe39f0d98ed9"
+  }
+ },
+ {
+  "name": "test_page_number_above_printer_slug_1",
+  "pdf": "pdf_0089f3eb19fc.pdf",
+  "title": "S",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 1247,
+   "body": 11.0,
+   "running": 2
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "500e6aa0b1c07f0fc63d11fd56e5d91b33feddad00e9aa101af0fd1cd871dcc3",
+   "OEBPS/cover.xhtml": "b73e55f4f09e76183450609f820eb29e0157c421e6d5b1a141fcabb95c0b501a",
+   "OEBPS/ch000.xhtml": "55365258e024a0ae998df6fc28fbe9cd7c6d31fbd8ab52e0faa267554d9e4110",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "877e922677b4540af1953e5799c58da8220907f59e2588e2840428319c588292"
+  }
+ },
+ {
+  "name": "test_two_page_spreads_are_split_1",
+  "pdf": "pdf_767ddab247b7.pdf",
+  "title": "S",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 960,
+   "body": 11.0,
+   "running": 1
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "7e8095f7b86d85a2c18b2260cba8e62f4a58e475de004024ac566ae6ce699724",
+   "OEBPS/cover.xhtml": "b73e55f4f09e76183450609f820eb29e0157c421e6d5b1a141fcabb95c0b501a",
+   "OEBPS/ch000.xhtml": "5e8c64ccdd93cafe10ee4c8e617271a8190c3de066afc2cf1a3e8276f46cb547",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "877e922677b4540af1953e5799c58da8220907f59e2588e2840428319c588292"
+  }
+ },
+ {
+  "name": "test_scanned_notes_found_by_gap_and_marker_1",
+  "pdf": "pdf_e175c5bee031.pdf",
+  "title": "S",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 1,
+   "words": 684,
+   "body": 11.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "3270f3358e08753a61acee68e0b716055adb12e046773b57101116c0c4484f91",
+   "OEBPS/images/img0000.png": "6d6621bf03108f20322307219ac08598d52ff2dbc732aee188423c8c717ae0f4",
+   "OEBPS/cover.xhtml": "b73e55f4f09e76183450609f820eb29e0157c421e6d5b1a141fcabb95c0b501a",
+   "OEBPS/ch000.xhtml": "4b345d9448a84ab8c5840e31ebbce5350658e5a7c22e56690b486cb2b72678ce",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "e44751edd1b9803feac40bdd84c85c4629082dadb24bb6ba83cebe39f0d98ed9"
+  }
+ },
+ {
+  "name": "test_bracketed_page_numbers_in_running_heads_1",
+  "pdf": "pdf_b2da82057311.pdf",
+  "title": "B",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 1234,
+   "body": 11.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "22cb42f1025a947b933721eb2ad1d6480386315e1e1fe351e6c2b1feaeee9fb5",
+   "OEBPS/cover.xhtml": "f93b53cbd2c6bd84b9a45f5cd50831a68187381403dfef16941f7b4ae9bb807e",
+   "OEBPS/ch000.xhtml": "723b1f8ae48560ac7aef91321eeb18e815d5432035b98c9d06ef83ae07997f70",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "2955fa155babcef2a6a6c4fcc2992fbeca09ec8cae3d9f6de5836cdb2f96f811"
+  }
+ },
+ {
+  "name": "test_code_listings_keep_indentation_1",
+  "pdf": "pdf_1c4186bd499b.pdf",
+  "title": "C",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 455,
+   "body": 11.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "e72c73e0ae88faad66628ecc5d5f9966b0a99e6dd6b8db0d1774f722c1d44f45",
+   "OEBPS/cover.xhtml": "4a1e2e61ffc34d14b488ea0a89e871028728fffbb9caf8cb615a29345818ec57",
+   "OEBPS/ch000.xhtml": "ce1204e3321d8bd2d055955e8e836d04f7af8ad45afaec0894aeb3806dbc877d",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "feeb995ccb76aaef55bfd6f15fdbed3f979008432a49b82f67d63c96200eaa54"
+  }
+ },
+ {
+  "name": "test_typewritten_book_is_not_one_code_block_1",
+  "pdf": "pdf_b30cb6fe0996.pdf",
+  "title": "T",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 719,
+   "body": 10.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "150e34d79ea030877a51e082b8127cc66a9b30a4f7e317cd41310d6edeed4ac2",
+   "OEBPS/cover.xhtml": "2fe86d1dece8e55bf5fa9825d3a7d7be7dff1476e1950d0f5a2bd10f5f1bf10a",
+   "OEBPS/ch000.xhtml": "055cb8468adcb9f97239979ab67823a664bd071fbd2e04abd87e784ae71e15f2",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "85f7b77c3e7d166b692aa82165ec5d4eb275a7b190738da621f7c910562f6e62"
+  }
+ },
+ {
+  "name": "test_sidebar_becomes_an_aside_after_the_paragraph_1",
+  "pdf": "pdf_52d21736ee4d.pdf",
+  "title": "S",
+  "author": "A",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 626,
+   "body": 10.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "84a59779c685affde0fd974a21f520429f02ad3173101189780b1c38689374a2",
+   "OEBPS/cover.xhtml": "b73e55f4f09e76183450609f820eb29e0157c421e6d5b1a141fcabb95c0b501a",
+   "OEBPS/ch000.xhtml": "305b3f02688c96bc3db9a838eebbf26778c8a6ab2308edf31c3638cc08918c5d",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "877e922677b4540af1953e5799c58da8220907f59e2588e2840428319c588292"
+  }
+ },
+ {
+  "name": "test_page_top_continuation_kept_and_lost_prose_reported_1",
+  "pdf": "pdf_70953a89c61b.pdf",
+  "title": "Top",
+  "author": "Tester",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 548,
+   "body": 11.0,
+   "running": 1
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "82ec0b7d21fc1660c26341c491ab0f7f0054796daf54bec4121414e20774627a",
+   "OEBPS/cover.xhtml": "89a1d540b97a2dde7b6be7635bb9f7c866d39a1eeebbf96f82c09d72873a47f5",
+   "OEBPS/ch000.xhtml": "6200bdc9f7dd630a9adb81a6321a41b433c713f0d3e9117e68134313a54874c4",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "fde2ba7a02dae0cea3999b3e517fd079a62447267a9365d5ad13850fac1811cc"
+  }
+ },
+ {
+  "name": "test_edge_lines_starting_with_i_or_ending_with_a_number_are_prose_1",
+  "pdf": "pdf_e83b265f6362.pdf",
+  "title": "Edge",
+  "author": "Tester",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 1746,
+   "body": 11.0,
+   "running": 1
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "329b90285249b376d6e703ba5164ee0f3cad67629df7aecceb3b1ecfc68aec69",
+   "OEBPS/cover.xhtml": "0641c542295caaa6bafcf8e575f52e174a3277f2885c5cac1f50a867642a394e",
+   "OEBPS/ch000.xhtml": "8a2dc0172ecbad8e2bd38f8168b55325848170a2c29f9b2e8b0faee16a0be1a2",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "50e09b460f59dc5588b4f8781d7a4a66edb33a65a31639a186adcba2c263ccc5"
+  }
+ },
+ {
+  "name": "test_edge_line_continued_by_next_line_is_kept_1",
+  "pdf": "pdf_81820014d97e.pdf",
+  "title": "Cont",
+  "author": "Tester",
+  "lang": "en",
+  "stats": {
+   "chapters": 1,
+   "images": 0,
+   "words": 554,
+   "body": 11.0,
+   "running": 0
+  },
+  "jobs": null,
+  "members": {
+   "mimetype": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+   "META-INF/container.xml": "8cb32381a21d57fe5202fe79f5252a9f1392f2de22d786dc2dd2b879a2a8f5ae",
+   "OEBPS/style.css": "fed571757d1c1cb6951ad275ae66e6c52fe0eb652fb5782c07f94de79d695105",
+   "OEBPS/images/cover.png": "9d002780d4b5de46296df3fd6c6277c974eae2bea2d4a9beb87c40b6a8eb0c04",
+   "OEBPS/cover.xhtml": "e8f83ac1e546d6e51857f8c8b90a7b26ae6aefecba0f491285f29f7d5e770186",
+   "OEBPS/ch000.xhtml": "5579fe17ffadc9059879febd4784b6919278114133e7184103cab4de7f9b67ef",
+   "OEBPS/nav.xhtml": "b3881d4117055dcce70ba77ddf9af9491105991338b7f0395bc844f8c8aa3927",
+   "OEBPS/content.opf": "776862ddab1243424aec979b87b623bb0c7765e8f513b3bbe958df0dfda40705"
+  }
+ }
+]

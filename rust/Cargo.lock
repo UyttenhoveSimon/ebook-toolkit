@@ -689,6 +689,8 @@ dependencies = [
  "clap",
  "etk-core",
  "etk-epub",
+ "etk-pdf",
+ "mupdf",
  "serde_json",
 ]
 
@@ -717,6 +719,25 @@ dependencies = [
  "regex",
  "serde_json",
  "tempfile",
+ "uuid",
+ "zip",
+]
+
+[[package]]
+name = "etk-pdf"
+version = "0.1.0"
+dependencies = [
+ "etk-core",
+ "etk-epub",
+ "fancy-regex",
+ "lock_api",
+ "mupdf",
+ "mupdf-sys",
+ "parking_lot",
+ "regex",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
  "uuid",
  "zip",
 ]

@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
+.venv-mupdf127/
 dict/
 tessdata_best/
 *.epub
@@ -9,3 +10,4 @@ out/
 .coverage*
 coverage.json
 !rust/crates/etk-epub/tests/fixtures/*.epub
+!rust/crates/etk-pdf/tests/fixtures/*.pdf

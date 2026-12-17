@@ -25,8 +25,8 @@ jobs:
         with:
           workspaces: rust
       - name: Format
-        run: cargo fmt --check -p etk-core -p etk-epub -p etk-cli
+        run: cargo fmt --check -p etk-core -p etk-epub -p etk-pdf -p etk-cli
       - name: Lint
-        run: cargo clippy --all-targets -p etk-core -p etk-epub -p etk-cli -- -D warnings
+        run: cargo clippy --all-targets -p etk-core -p etk-epub -p etk-pdf -p etk-cli -- -D warnings
       - name: Test
-        run: cargo test -p etk-core -p etk-epub -p etk-cli
+        run: cargo test -p etk-core -p etk-epub -p etk-pdf -p etk-cli

@@ -1,0 +1,668 @@
+[
+ {
+  "name": "test_page_lines_bullets_and_toc",
+  "pdf": "pdf_41e4221ad09a.pdf",
+  "page": 3,
+  "lines": [
+   [
+    "13 A TALE OF TESTING",
+    false
+   ],
+   [
+    "• first point of the list",
+    false
+   ],
+   [
+    "• second point of the list",
+    false
+   ],
+   [
+    "was the age of wisdom, it was the age of foolishness, it",
+    false
+   ],
+   [
+    "was the epoch of belief, it was the epoch of incredulity,",
+    false
+   ],
+   [
+    "it was the season of Light, it was the season of Darkness,",
+    false
+   ],
+   [
+    "it was the spring of hope, it was the winter of despair.",
+    false
+   ],
+   [
+    "It was the best of times, it was the worst of times, it",
+    false
+   ],
+   [
+    "was the age of wisdom, it was the age of foolishness, it",
+    false
+   ],
+   [
+    "was the epoch of belief, it was the epoch of incredulity,",
+    false
+   ],
+   [
+    "it was the season of Light, it was the season of Darkness,",
+    false
+   ],
+   [
+    "it was the spring of hope, it was the winter of despair.",
+    false
+   ],
+   [
+    "It was the best of times, it was the worst of times, it",
+    false
+   ],
+   [
+    "was the age of wisdom, it was the age of foolishness, it",
+    false
+   ],
+   [
+    "was the epoch of belief, it was the epoch of incredulity,",
+    false
+   ],
+   [
+    "it was the season of Light, it was the season of Darkness,",
+    false
+   ],
+   [
+    "it was the spring of hope, it was the winter of despair.",
+    false
+   ],
+   [
+    "It was the best of times, it was the worst of times, it",
+    false
+   ],
+   [
+    "was the age of wisdom, it was the age of foolishness, it",
+    false
+   ],
+   [
+    "was the epoch of belief, it was the epoch of incredulity,",
+    false
+   ],
+   [
+    "it was the season of Light, it was the season of Darkness,",
+    false
+   ],
+   [
+    "it was the spring of hope, it was the winter of despair.",
+    false
+   ],
+   [
+    "It was the best of times, it was the worst of times, it",
+    false
+   ],
+   [
+    "was the age of wisdom, it was the age of foolishness, it",
+    false
+   ],
+   [
+    "was the epoch of belief, it was the epoch of incredulity,",
+    false
+   ],
+   [
+    "it was the season of Light, it was the season of Darkness,",
+    false
+   ],
+   [
+    "it was the spring of hope, it was the winter of despair.",
+    false
+   ],
+   [
+    "4 A small note about despair and the season of the times.",
+    false
+   ],
+   [
+    "4",
+    false
+   ]
+  ]
+ },
+ {
+  "name": "test_page_lines_bullets_and_toc",
+  "pdf": "pdf_4c71eef6df7b.pdf",
+  "page": 1,
+  "lines": [
+   [
+    "11 A TALE OF TESTING",
+    true
+   ],
+   [
+    "Introduction",
+    true
+   ],
+   [
+    "The Market",
+    true
+   ],
+   [
+    "Prices and Orders",
+    true
+   ],
+   [
+    "Conclusion",
+    true
+   ],
+   [
+    "Index",
+    true
+   ],
+   [
+    "Notes",
+    true
+   ],
+   [
+    "2 A small note about hope and the season of the times.",
+    true
+   ]
+  ]
+ },
+ {
+  "name": "test_two_column_index_reads_column_by_column",
+  "pdf": "pdf_d7150c89cddd.pdf",
+  "page": 0,
+  "lines": [
+   [
+    "Index",
+    false
+   ],
+   [
+    "Alpha entry number a see also",
+    false
+   ],
+   [
+    "Alpha entry number b see also",
+    false
+   ],
+   [
+    "Alpha entry number c see also",
+    false
+   ],
+   [
+    "Alpha entry number d see also",
+    false
+   ],
+   [
+    "Alpha entry number e see also",
+    false
+   ],
+   [
+    "Alpha entry number f see also",
+    false
+   ],
+   [
+    "Alpha entry number g see also",
+    false
+   ],
+   [
+    "Alpha entry number h see also",
+    false
+   ],
+   [
+    "Alpha entry number i see also",
+    false
+   ],
+   [
+    "Alpha entry number j see also",
+    false
+   ],
+   [
+    "Alpha entry number k see also",
+    false
+   ],
+   [
+    "Alpha entry number l see also",
+    false
+   ],
+   [
+    "Alpha entry number m see also",
+    false
+   ],
+   [
+    "Alpha entry number n see also",
+    false
+   ],
+   [
+    "Omega entry number a see also",
+    false
+   ],
+   [
+    "Omega entry number b see also",
+    false
+   ],
+   [
+    "Omega entry number c see also",
+    false
+   ],
+   [
+    "Omega entry number d see also",
+    false
+   ],
+   [
+    "Omega entry number e see also",
+    false
+   ],
+   [
+    "Omega entry number f see also",
+    false
+   ],
+   [
+    "Omega entry number g see also",
+    false
+   ],
+   [
+    "Omega entry number h see also",
+    false
+   ],
+   [
+    "Omega entry number i see also",
+    false
+   ],
+   [
+    "Omega entry number j see also",
+    false
+   ],
+   [
+    "Omega entry number k see also",
+    false
+   ],
+   [
+    "Omega entry number l see also",
+    false
+   ],
+   [
+    "Omega entry number m see also",
+    false
+   ],
+   [
+    "Omega entry number n see also",
+    false
+   ]
+  ]
+ },
+ {
+  "name": "test_two_column_index_reads_column_by_column",
+  "pdf": "pdf_5dd1ef50fe11.pdf",
+  "page": 1,
+  "lines": [
+   [
+    "the market is open every day and the traders buy and sell",
+    false
+   ],
+   [
+    "their stocks at the price of the hour while the reader",
+    false
+   ],
+   [
+    "follows the story of the book from one chapter to the next",
+    false
+   ],
+   [
+    "without any trouble at all the market is open every day and",
+    false
+   ],
+   [
+    "the traders buy and sell their stocks at the price of the",
+    false
+   ],
+   [
+    "hour while the reader follows the story of the book from one",
+    false
+   ],
+   [
+    "chapter to the next without any trouble at all the market is",
+    false
+   ],
+   [
+    "open every day and the traders buy and sell their stocks at",
+    false
+   ],
+   [
+    "the price of the hour while the reader follows the story of",
+    false
+   ],
+   [
+    "the book from one chapter to the next without any trouble at",
+    false
+   ],
+   [
+    "all the market is open every day and the traders buy and",
+    false
+   ],
+   [
+    "sell their stocks at the price of the hour while the reader",
+    false
+   ],
+   [
+    "follows the story of the book from one chapter to the next",
+    false
+   ],
+   [
+    "without any trouble at all the market is open every day and",
+    false
+   ],
+   [
+    "the traders buy and sell their stocks at the price of the",
+    false
+   ],
+   [
+    "hour while the reader follows the story of the book from one",
+    false
+   ],
+   [
+    "chapter to the next without any trouble at all the market is",
+    false
+   ],
+   [
+    "open every day and the traders buy and sell their stocks at",
+    false
+   ],
+   [
+    "the price of the hour while the reader follows the story of",
+    false
+   ],
+   [
+    "the book from one chapter to the next without any trouble at",
+    false
+   ]
+  ]
+ },
+ {
+  "name": "test_magazine_page_band_then_three_columns",
+  "pdf": "pdf_909a4d910719.pdf",
+  "page": 0,
+  "lines": [
+   [
+    "Intro line a spans two thirds of the page",
+    false
+   ],
+   [
+    "Intro line b spans two thirds of the page",
+    false
+   ],
+   [
+    "Intro line c spans two thirds of the page",
+    false
+   ],
+   [
+    "Intro line d spans two thirds of the page",
+    false
+   ],
+   [
+    "Intro line e spans two thirds of the page",
+    false
+   ],
+   [
+    "Photo caption",
+    false
+   ],
+   [
+    "Column A line a text",
+    false
+   ],
+   [
+    "Column A line b text",
+    false
+   ],
+   [
+    "Column A line c text",
+    false
+   ],
+   [
+    "Column A line d text",
+    false
+   ],
+   [
+    "Column A line e text",
+    false
+   ],
+   [
+    "Column A line f text",
+    false
+   ],
+   [
+    "Column A line g text",
+    false
+   ],
+   [
+    "Column A line h text",
+    false
+   ],
+   [
+    "Column A line i text",
+    false
+   ],
+   [
+    "Column A line j text",
+    false
+   ],
+   [
+    "Column A line k text",
+    false
+   ],
+   [
+    "Column A line l text",
+    false
+   ],
+   [
+    "Column B line a text",
+    false
+   ],
+   [
+    "Column B line b text",
+    false
+   ],
+   [
+    "Column B line c text",
+    false
+   ],
+   [
+    "Column B line d text",
+    false
+   ],
+   [
+    "Column B line e text",
+    false
+   ],
+   [
+    "Column B line f text",
+    false
+   ],
+   [
+    "Column B line g text",
+    false
+   ],
+   [
+    "Column B line h text",
+    false
+   ],
+   [
+    "Column B line i text",
+    false
+   ],
+   [
+    "Column B line j text",
+    false
+   ],
+   [
+    "Column B line k text",
+    false
+   ],
+   [
+    "Column B line l text",
+    false
+   ],
+   [
+    "Column C line a text",
+    false
+   ],
+   [
+    "Column C line b text",
+    false
+   ],
+   [
+    "Column C line c text",
+    false
+   ],
+   [
+    "Column C line d text",
+    false
+   ],
+   [
+    "Column C line e text",
+    false
+   ],
+   [
+    "Column C line f text",
+    false
+   ],
+   [
+    "Column C line g text",
+    false
+   ],
+   [
+    "Column C line h text",
+    false
+   ],
+   [
+    "Column C line i text",
+    false
+   ],
+   [
+    "Column C line j text",
+    false
+   ],
+   [
+    "Column C line k text",
+    false
+   ],
+   [
+    "Column C line l text",
+    false
+   ]
+  ]
+ },
+ {
+  "name": "test_numeric_table_keeps_row_order",
+  "pdf": "pdf_03ceac622f52.pdf",
+  "page": 0,
+  "lines": [
+   [
+    "2000",
+    false
+   ],
+   [
+    "0.0",
+    false
+   ],
+   [
+    "2001",
+    false
+   ],
+   [
+    "37.1",
+    false
+   ],
+   [
+    "2002",
+    false
+   ],
+   [
+    "74.2",
+    false
+   ],
+   [
+    "2003",
+    false
+   ],
+   [
+    "10.3",
+    false
+   ],
+   [
+    "2004",
+    false
+   ],
+   [
+    "47.4",
+    false
+   ],
+   [
+    "2005",
+    false
+   ],
+   [
+    "84.5",
+    false
+   ],
+   [
+    "2006",
+    false
+   ],
+   [
+    "20.6",
+    false
+   ],
+   [
+    "2007",
+    false
+   ],
+   [
+    "57.7",
+    false
+   ],
+   [
+    "2008",
+    false
+   ],
+   [
+    "94.8",
+    false
+   ],
+   [
+    "2009",
+    false
+   ],
+   [
+    "30.9",
+    false
+   ],
+   [
+    "2010",
+    false
+   ],
+   [
+    "67.10",
+    false
+   ],
+   [
+    "2011",
+    false
+   ],
+   [
+    "3.11",
+    false
+   ],
+   [
+    "2012",
+    false
+   ],
+   [
+    "40.12",
+    false
+   ],
+   [
+    "2013",
+    false
+   ],
+   [
+    "77.13",
+    false
+   ]
+  ]
+ }
+]

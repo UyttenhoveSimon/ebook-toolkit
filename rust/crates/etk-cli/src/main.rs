@@ -53,11 +53,39 @@ enum Cmd {
     /// Debug: tinycss2-style dump of a stylesheet read from stdin
     #[command(hide = true)]
     CssDump,
+    /// Debug: text lines of PDF pages as JSON (one page per line), as `pdf.extract.page_lines` gives them
+    #[command(hide = true)]
+    PdfLines {
+        pdf: String,
+        from: Option<i32>,
+        to: Option<i32>,
+    },
+    /// Debug: figure regions and rotated areas of each page (`figure_regions(page, page_lines(page))`)
+    #[command(hide = true)]
+    PdfFigs {
+        pdf: String,
+        from: Option<i32>,
+        to: Option<i32>,
+    },
+    /// Debug: `page.get_text("dict", sort=True)` of one page as JSON
+    #[command(hide = true)]
+    PdfDict { pdf: String, page: i32 },
     /// Rebuild an EPUB into strict EPUB 3 (text unchanged); META is an optional JSON file
     Rebuild {
         src: String,
         dst: String,
         meta: Option<String>,
+    },
+    /// Convert a PDF to a reflowable EPUB 3
+    Convert {
+        pdf: String,
+        out: String,
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        author: String,
+        #[arg(long, default_value = "en")]
+        lang: String,
     },
     /// Show word-level differences between two EPUBs
     Diff {
@@ -89,6 +117,74 @@ fn main() -> anyhow::Result<()> {
             let s: Vec<String> = st.iter().map(|(k, v)| format!("{k}={v}")).collect();
             println!("{}", s.join(" "));
         }
+        Cmd::PdfLines { pdf, from, to } => {
+            let doc = mupdf::Document::open(pdf.as_str())?;
+            let n = doc.page_count()?;
+            for p in from.unwrap_or(0)..to.unwrap_or(n).min(n) {
+                let page = doc.load_page(p)?;
+                let lines =
+                    etk_pdf::extract::page_lines(&page).map_err(|e| anyhow::anyhow!("{e}"))?;
+                let v: Vec<serde_json::Value> = lines
+                    .iter()
+                    .map(|l| {
+                        serde_json::json!([
+                            l.text,
+                            [l.bbox.x0, l.bbox.y0, l.bbox.x1, l.bbox.y1],
+                            l.size,
+                            l.bold,
+                            l.ital,
+                            l.mono,
+                            [l.dir.0, l.dir.1],
+                            l.toc,
+                            l.aside
+                        ])
+                    })
+                    .collect();
+                println!("{}", serde_json::json!([p, v]));
+            }
+        }
+        Cmd::PdfFigs { pdf, from, to } => {
+            let doc = mupdf::Document::open(pdf.as_str())?;
+            let n = doc.page_count()?;
+            let cache = etk_pdf::layout::Cache::default();
+            for p in from.unwrap_or(0)..to.unwrap_or(n).min(n) {
+                let page = doc.load_page(p)?;
+                let e = |e| anyhow::anyhow!("{e}");
+                let lines = etk_pdf::extract::page_lines(&page).map_err(e)?;
+                let pg = etk_pdf::layout::Pg {
+                    page: &page,
+                    pno: p as usize,
+                    rect: etk_pdf::mu::bound(&page),
+                    cache: &cache,
+                };
+                let (figs, rot) = etk_pdf::layout::figure_regions(&pg, &lines)
+                    .map_err(|e| anyhow::anyhow!("{e}"))?;
+                let f: Vec<_> = figs.iter().map(|r| [r.x0, r.y0, r.x1, r.y1]).collect();
+                let r: Vec<_> = rot.iter().map(|(k, a)| serde_json::json!([k, a])).collect();
+                println!("{}", serde_json::json!([p, f, r]));
+            }
+        }
+        Cmd::PdfDict { pdf, page } => {
+            let doc = mupdf::Document::open(pdf.as_str())?;
+            let page = doc.load_page(page)?;
+            let flags = etk_pdf::mu::TEXTFLAGS_DICT & !etk_pdf::mu::TEXT_PRESERVE_IMAGES;
+            for b in
+                etk_pdf::mu::text_dict(&page, flags, true).map_err(|e| anyhow::anyhow!("{e}"))?
+            {
+                let lines: Vec<serde_json::Value> = b
+                    .lines
+                    .iter()
+                    .map(|l| {
+                        let t: String = l.spans.iter().map(|s| s.text.as_str()).collect();
+                        serde_json::json!([t, [l.bbox.x0, l.bbox.y0, l.bbox.x1, l.bbox.y1]])
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::json!([[b.bbox.x0, b.bbox.y0, b.bbox.x1, b.bbox.y1], lines])
+                );
+            }
+        }
         Cmd::CssDump => {
             let mut b = Vec::new();
             std::io::Read::read_to_end(&mut std::io::stdin(), &mut b)?;
@@ -96,6 +192,17 @@ fn main() -> anyhow::Result<()> {
                 "{}",
                 etk_epub::css::dump(&etk_epub::zipfile::decode_ignore(&b))
             );
+        }
+        Cmd::Convert {
+            pdf,
+            out,
+            title,
+            author,
+            lang,
+        } => {
+            let st = etk_pdf::convert::convert(&pdf, &out, &title, &author, &lang)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            println!("ok {st}");
         }
         Cmd::Rebuild { src, dst, meta } => {
             let m: Option<serde_json::Value> = match meta {
