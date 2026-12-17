@@ -1,6 +1,8 @@
 //! ebook-toolkit command line (Rust port, in progress).
 use clap::{Parser, Subcommand};
 
+mod library;
+
 #[derive(Parser)]
 #[command(name = "ebook-toolkit", version, about = "EPUB/PDF cleaning toolkit")]
 struct Cli {
@@ -87,6 +89,66 @@ enum Cmd {
         #[arg(long, default_value = "en")]
         lang: String,
     },
+    /// OCR + convert + verify + validate many PDFs from a CSV (path,title,author,lang)
+    Batch {
+        csv: String,
+        outdir: String,
+        #[arg(long, default_value_t = 3)]
+        jobs: usize,
+        #[arg(long)]
+        force_ocr: bool,
+        #[arg(long)]
+        render: bool,
+    },
+    /// Page-by-page check of a PDF -> EPUB conversion
+    Verify { pdf: String, epub: String },
+    /// Rebuild + EPUBCheck + word-by-word proof that nothing was lost
+    Check {
+        src: String,
+        out: String,
+        /// JSON with title/authors/language/uuid/cover
+        #[arg(long)]
+        meta: Option<String>,
+        /// write the full report here
+        #[arg(long)]
+        json: Option<String>,
+    },
+    /// Clean a whole Calibre library (dry run by default)
+    Calibre {
+        library: String,
+        workdir: String,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long)]
+        backup: Option<String>,
+        #[arg(long, num_args = 0..)]
+        ids: Option<Vec<String>>,
+        #[arg(long, default_value_t = 3)]
+        jobs: usize,
+        #[arg(long)]
+        reflow: bool,
+        #[arg(long)]
+        lang_dict: Option<String>,
+    },
+    /// Text-quality report for a whole library
+    Analyze {
+        library: String,
+        outdir: String,
+        #[arg(long)]
+        dict: Option<String>,
+    },
+    /// Run EPUBCheck on every EPUB of a folder tree
+    Epubcheck {
+        root: String,
+        #[arg(long)]
+        json: Option<String>,
+        #[arg(long, default_value_t = 4)]
+        jobs: usize,
+    },
+    /// Download public-domain books (Gutenberg, Wikisource)
+    Fetch { manifest: String, outdir: String },
+    /// Render sample pages of an EPUB to a PNG
+    Preview { epub: String, png: String },
     /// Show word-level differences between two EPUBs
     Diff {
         a: String,
@@ -191,6 +253,113 @@ fn main() -> anyhow::Result<()> {
             print!(
                 "{}",
                 etk_epub::css::dump(&etk_epub::zipfile::decode_ignore(&b))
+            );
+        }
+        Cmd::Batch {
+            csv,
+            outdir,
+            jobs,
+            force_ocr,
+            render,
+        } => {
+            library::batch(library::BatchArgs {
+                csv,
+                outdir,
+                jobs,
+                force_ocr,
+                render,
+            })
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        }
+        Cmd::Verify { pdf, epub } => {
+            let r = etk_pdf::verify::verify(&pdf, &epub).map_err(|e| anyhow::anyhow!("{e}"))?;
+            println!("{}", etk_pdf::verify::format_report(&r));
+        }
+        Cmd::Check {
+            src,
+            out,
+            meta,
+            json,
+        } => {
+            let m: Option<serde_json::Value> = match meta {
+                Some(p) => Some(serde_json::from_reader(std::fs::File::open(p)?)?),
+                None => None,
+            };
+            let rep = etk_epub::check::check(&src, &out, m.as_ref());
+            if let Some(j) = json {
+                std::fs::write(j, etk_core::pyjson::dumps(&rep, false, Some(1)))?;
+            }
+            let short: serde_json::Map<String, serde_json::Value> = rep
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        k.clone(),
+                        v.as_array()
+                            .map_or(v.clone(), |a| serde_json::json!(a.len())),
+                    )
+                })
+                .collect();
+            println!(
+                "{}",
+                etk_core::pyjson::dumps(&serde_json::Value::Object(short), false, None)
+            );
+            if rep.get("perfect") != Some(&serde_json::json!(true)) {
+                std::process::exit(1);
+            }
+        }
+        Cmd::Calibre {
+            library,
+            workdir,
+            apply,
+            backup,
+            ids,
+            jobs,
+            reflow,
+            lang_dict,
+        } => {
+            library::calibre(library::CalibreArgs {
+                library,
+                workdir,
+                apply,
+                backup,
+                ids,
+                jobs,
+                reflow,
+                lang_dict,
+            })
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        }
+        Cmd::Analyze {
+            library,
+            outdir,
+            dict,
+        } => {
+            let dir = dict
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(etk_core::dicts::dict_dir);
+            let n = etk_epub::analyze::analyze_library(&library, &outdir, &dir, 6)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            println!("{n}");
+        }
+        Cmd::Epubcheck { root, json, jobs } => {
+            let rc = library::epubcheck_all(&root, json.as_deref(), jobs)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            std::process::exit(rc);
+        }
+        Cmd::Fetch { manifest, outdir } => {
+            let rc = library::fetch(&manifest, &outdir).map_err(|e| anyhow::anyhow!("{e}"))?;
+            std::process::exit(rc);
+        }
+        Cmd::Preview { epub, png } => {
+            let idx = etk_pdf::preview::montage(&epub, &png).map_err(|e| anyhow::anyhow!("{e}"))?;
+            println!(
+                "[{}]",
+                idx.iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
         }
         Cmd::Convert {
