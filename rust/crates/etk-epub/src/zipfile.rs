@@ -26,8 +26,18 @@ impl Zip {
             .collect()
     }
 
+    /// A member's bytes; with duplicate names, the last entry wins (as in Python's zipfile).
     pub fn read(&mut self, name: &str) -> zip::result::ZipResult<Vec<u8>> {
-        let mut f = self.ar.by_name(name)?;
+        let i = (0..self.ar.len())
+            .rev()
+            .find(|&i| {
+                self.ar
+                    .name_for_index(i)
+                    .and_then(|r| r.ok())
+                    .is_some_and(|n| n == name)
+            })
+            .ok_or(zip::result::ZipError::FileNotFound)?;
+        let mut f = self.ar.by_index(i)?;
         let mut v = Vec::with_capacity(f.size() as usize);
         f.read_to_end(&mut v)?;
         Ok(v)

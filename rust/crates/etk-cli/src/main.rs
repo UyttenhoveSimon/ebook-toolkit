@@ -14,6 +14,10 @@ enum Cmd {
     SpineText { epub: String },
     /// Print the words of an EPUB (lowercased, as the word proof compares them), one per line
     Words { epub: String },
+    /// Parse and re-serialise every XHTML member (as lxml would): prints "name\tlength\thash" or "name\tERR"
+    XmlRoundtrip { epub: String },
+    /// Print one member parsed and re-serialised
+    XmlDump { epub: String, member: String },
     /// Show word-level differences between two EPUBs
     Diff {
         a: String,
@@ -35,6 +39,30 @@ fn main() -> anyhow::Result<()> {
                 println!("{w}");
             }
         }
+        Cmd::XmlRoundtrip { epub } => {
+            let mut z = etk_epub::zipfile::Zip::open(&epub)?;
+            for n in z.namelist() {
+                if !n.to_lowercase().ends_with(".xhtml")
+                    && !n.to_lowercase().ends_with(".html")
+                    && !n.to_lowercase().ends_with(".htm")
+                {
+                    continue;
+                }
+                match etk_epub::xml::parse(&z.read(&n)?) {
+                    Ok(d) => {
+                        let b = d.to_bytes();
+                        println!("{n}\t{}\t{:016x}", b.len(), fnv(&b));
+                    }
+                    Err(_) => println!("{n}\tERR"),
+                }
+            }
+        }
+        Cmd::XmlDump { epub, member } => {
+            let mut z = etk_epub::zipfile::Zip::open(&epub)?;
+            let d = etk_epub::xml::parse(&z.read(&member)?)?;
+            use std::io::Write;
+            std::io::stdout().write_all(&d.to_bytes())?;
+        }
         Cmd::Diff { a, b, n } => {
             let ch = etk_epub::textdiff::diff(&a, &b).map_err(|e| anyhow::anyhow!("{e}"))?;
             println!(
@@ -48,4 +76,11 @@ fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// FNV-1a 64, to compare serialisations without printing them
+fn fnv(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf29ce484222325u64, |h, &x| {
+        (h ^ x as u64).wrapping_mul(0x100000001b3)
+    })
 }
