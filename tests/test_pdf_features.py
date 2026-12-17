@@ -492,3 +492,25 @@ def test_headlike():
     assert not headlike("9 Adapted from James Maccaro, “The Early Chartists:")
     assert not headlike("[1] The following declarations about the")
     assert not headlike("Translated into English by Hadding Scott, 2012")
+
+
+
+def test_box_below_full_width_prose_is_not_woven_into_it():
+    """Full-width prose above a quotation box (line geometry of a scanned page): the short last lines of its
+    paragraphs fall left of the gutter, the box lines share heights with the main column beside it. The main
+    column must stay in one piece (not 'to pro- / an awful track record, so / liferate')."""
+    import pymupdf as pm
+
+    from ebook_toolkit.pdf.extract import order_columns
+    def L(x0, x1, y, t):
+        return {"bbox": pm.Rect(x0, y, x1, y + 12), "dir": (1, 0), "text": f"{t} some words here", "size": 10}
+    top = [L(19, 357, 72, "t0"), L(19, 140, 90, "t1"), L(31, 357, 107, "t2"), L(18, 357, 124, "t3"),
+           L(18, 357, 140, "t4"), L(19, 357, 158, "t5"), L(19, 246, 175, "t6"), L(19, 179, 195, "t7"),
+           L(31, 357, 212, "t8"), L(18, 357, 229, "t9"), L(18, 357, 245, "t10"), L(18, 236, 264, "t11"),
+           L(31, 357, 280, "t12"), L(18, 357, 299, "t13"), L(18, 357, 316, "t14")]
+    main = [L(18, 213, 335 + 17 * k, f"m{k}") for k in range(16)]
+    box = [L(242, 420, 372 + 17 * k, f"b{k}") for k in range(9)]
+    lines = sorted(top + main + box, key=lambda l: l["bbox"].y0)  # raw extraction order: by height
+    out = [l["text"] for l in order_columns(lines, pm.Rect(0, 0, 498, 655))]
+    assert out[:15] == [l["text"] for l in top]
+    i = out.index(main[0]["text"]); assert out[i:i + 16] == [l["text"] for l in main]

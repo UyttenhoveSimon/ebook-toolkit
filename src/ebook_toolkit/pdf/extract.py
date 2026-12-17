@@ -224,7 +224,7 @@ def order_columns(lines, rect, depth=0, origin=0.0):
 
 def _order_band(lines, rect, depth=0, origin=0.0):
     """Two text columns (indexes, glossaries, two-column pages): read the left column, then the right one.
-    Lines spanning the gutter are only allowed above the columns (a page title)."""
+    Lines spanning the gutter are allowed above and below the columns (a page title, prose around a box)."""
     hz = [l for l in lines if abs(l["dir"][1]) <= 0.5]
     if len(hz) < 12:
         return lines
@@ -235,8 +235,30 @@ def _order_band(lines, rect, depth=0, origin=0.0):
         right = [l for l in hz if l["bbox"].x0 >= x]
         if min(len(left), len(right)) < 4:
             continue
+        head, tail = cross, []
         if cross and max(l["bbox"].y1 for l in cross) > min(l["bbox"].y0 for l in left + right) + 1:
-            continue
+            # full-width prose above and/or below a box or columns (the short last lines of its paragraphs fall
+            # left of the gutter): the columns are the stretch between two full-width lines holding most of
+            # their lines; the text above and below it stays in reading order
+            cs = sorted(cross, key=lambda l: l["bbox"].y0)
+            bounds = [-1e9] + [l["bbox"].y1 for l in cs]
+            ends = [l["bbox"].y0 for l in cs] + [1e9]
+            cols = left + right
+            k = max(range(len(ends)), key=lambda i: sum(bounds[i] - 1 <= l["bbox"].y0 and l["bbox"].y1 <= ends[i] + 1 for l in cols))
+            gtop, gbot = bounds[k] - 1, ends[k] + 1
+            strays = [l for l in cols if not (gtop <= l["bbox"].y0 and l["bbox"].y1 <= gbot)]
+            tw = max(l["bbox"].x1 for l in hz) - min(l["bbox"].x0 for l in hz)
+            if (sum(l["bbox"].width >= 0.7 * tw for l in cross) < 0.75 * len(cross) or len(cross) < 3
+                    or sum(l in right for l in strays) > 1 or len(strays) > len(cross)):
+                continue  # real columns (an index with a long entry), not prose around a box
+            left = [l for l in left if l not in strays]
+            right = [l for l in right if l not in strays]
+            if min(len(left), len(right)) < 4:
+                continue
+            if min(max(l["bbox"].x1 for l in side) - min(l["bbox"].x0 for l in side) for side in (left, right)) < 0.3 * tw:
+                continue  # a narrow label or number column (dialogue, tables): not a box beside prose
+            head = [l for l in cross + strays if l["bbox"].y0 < gtop + 1]
+            tail = [l for l in cross + strays if l["bbox"].y0 >= gtop + 1]
         lw = max(l["bbox"].x1 for l in left) - min(l["bbox"].x0 for l in left)
         rw = max(l["bbox"].x1 for l in right) - min(l["bbox"].x0 for l in right)
         few = min(len(left), len(right)) < 0.4 * max(len(left), len(right))
@@ -256,16 +278,15 @@ def _order_band(lines, rect, depth=0, origin=0.0):
             ah = max(l["bbox"].y1 for l in aside) - min(l["bbox"].y0 for l in aside)
             if hi - lo < 0.8 * ah:
                 continue
-        elif hi - lo < 0.5 * (max(l["bbox"].y1 for l in hz) - min(l["bbox"].y0 for l in hz)):
-            continue
-        key = lambda l: (l["bbox"].y0, l["bbox"].x0)
+        elif hi - lo < 0.5 * (max(l["bbox"].y1 for l in left + right) - min(l["bbox"].y0 for l in left + right)):
+            continue  # measured on the columns themselves: full-width text above them (cross) does not count
         others = [l for l in lines if l not in hz]
         if aside is not None:
             for l in aside:
                 l["aside"] = True
             main = right if aside is left else left
-            return sorted(cross, key=key) + _sub_columns(main, depth) + sorted(aside, key=key) + others
-        return sorted(cross, key=key) + _sub_columns(left, depth) + _sub_columns(right, depth) + others
+            return _rows(head) + _sub_columns(main, depth) + _rows(aside) + _rows(tail) + others
+        return _rows(head) + _sub_columns(left, depth) + _sub_columns(right, depth) + _rows(tail) + others
     return lines
 
 
@@ -276,9 +297,21 @@ def _texty(lines):
     return sum(len(l["text"].split()) for l in lines) / len(lines) >= 1.8 and letters > digits
 
 
+def _rows(lines):
+    """Reading order of lines that share no column: top to bottom, and left to right inside a row (the words of
+    a widely justified line come as separate pieces whose tops differ by a point or two)."""
+    out, row = [], []
+    for l in sorted(lines, key=lambda l: (l["bbox"].y0 + l["bbox"].y1) / 2):
+        cy = (l["bbox"].y0 + l["bbox"].y1) / 2
+        if row and abs(cy - (row[0]["bbox"].y0 + row[0]["bbox"].y1) / 2) > 0.5 * min(l["bbox"].height, row[0]["bbox"].height):
+            out += sorted(row, key=lambda r: r["bbox"].x0); row = []
+        row.append(l)
+    return out + sorted(row, key=lambda r: r["bbox"].x0)
+
+
 def _sub_columns(lines, depth):
     """Order one side of a gutter, looking for further columns inside it (three-column magazines)."""
-    lines = sorted(lines, key=lambda l: (l["bbox"].y0, l["bbox"].x0))
+    lines = _rows(lines)
     if depth >= 2 or len(lines) < 12:
         return lines
     x0 = min(l["bbox"].x0 for l in lines); x1 = max(l["bbox"].x1 for l in lines)
