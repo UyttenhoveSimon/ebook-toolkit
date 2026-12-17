@@ -1,0 +1,8 @@
+[package]
+name = "spike_oxide"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+pdf_oxide = "0.3.78"
