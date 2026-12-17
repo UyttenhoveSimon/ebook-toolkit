@@ -125,3 +125,10 @@ def test_join_key_ignores_spacing_fixed_before(tmp_path):
     out = str(tmp_path / "t.epub")
     assert correct(src, out, [{"regex": r"(?<=\w) - (?=\w)", "replace": "-"}, {"join": "cost - effective"}]) == 2
     assert "<p>the most cost-effective way</p>" in zipfile.ZipFile(out).read("OEBPS/a.xhtml").decode()
+
+
+def test_line_break_hyphen_across_inline_markup(tmp_path):
+    src = make_epub(str(tmp_path / "h.epub"), [("a.xhtml", "<p><i>these tribu-</i> <i>nals</i> and pro- tests</p>", "")])
+    out = str(tmp_path / "i.epub")
+    assert correct(src, out, [{"find": "tribu- nals", "replace": "tribunals"}, {"find": "pro- tests", "replace": "protests"}]) == 2
+    assert "these tribunals and protests" in " ".join(read_epub_text(out).split())

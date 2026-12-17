@@ -55,6 +55,18 @@ def _space_delete(c):
     return k if f[k] == " " and f[:k] + f[k + 1:] == r else None
 
 
+def _cut(c):
+    """what the replacement removes from the find string, when it straddles inline markup: one space, or a
+    leftover line-break hyphen with its space ("tribu-</i> <i>nals"); returns (index, pattern, length) or None"""
+    k = _space_delete(c)
+    if k is not None:
+        return k, r"\s+", 1
+    f, r = c["find"], c["replace"]
+    if f.count("- ") == 1 and f.replace("- ", "") == r:
+        return f.index("- "), r"-\s+", 2
+    return None
+
+
 def _segments(el):
     """(node, attribute) text pieces of a block in reading order"""
     yield el, "text"
@@ -234,14 +246,16 @@ def correct(src, dst, corrections, logf=None):
                 else:
                     parent.text = (parent.text or "") + tail
             parent.remove(el)
-        # space insertions/deletions whose occurrence straddles inline markup ("of<i>Relaxation</i>", "dama<span>g</span> e")
+        # space insertions/deletions and line-break hyphens whose occurrence straddles inline markup
+        # ("of<i>Relaxation</i>", "dama<span>g</span> e", "tribu-</i> <i>nals")
         for k, c in enumerate(finds):
             if "regex" in c:
                 continue
             pos = _space_insert(c)
-            dpos = _space_delete(c) if pos is None else None
-            if dpos is not None:
-                rx = re.compile(re.escape(c["find"][:dpos]) + r"\s+" + re.escape(c["find"][dpos + 1:]))
+            cut = _cut(c) if pos is None else None
+            if cut is not None:
+                dpos, sep, n_sep = cut
+                rx = re.compile(re.escape(c["find"][:dpos]) + sep + re.escape(c["find"][dpos + n_sep:]))
                 for el in root.iter():
                     if not isinstance(el.tag, str) or etree.QName(el).localname.lower() not in BLOCKS:
                         continue
@@ -254,7 +268,7 @@ def correct(src, dst, corrections, logf=None):
                         if not m:
                             break
                         a0 = m.start() + dpos
-                        a1 = a0 + len(re.match(r"\s+", full[a0:]).group(0))
+                        a1 = a0 + len(re.match(sep, full[a0:]).group(0))
                         off = 0
                         for o, a in segs:
                             t = getattr(o, a) or ""
