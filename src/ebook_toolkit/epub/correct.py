@@ -87,6 +87,42 @@ def _join_into(prev, el, sep):
     el.getparent().remove(el)
 
 
+_K = 4
+
+
+def _prepare(finds):
+    """per find/regex entry: (compiled pattern or None, plain needle or None, index key); the key (first _K
+    characters of the find's longest piece) lets a text node skip every entry whose needle it cannot contain"""
+    prep = []
+    for c in finds:
+        if "regex" in c:
+            prep.append((re.compile(c["regex"]), None, None))
+        elif " " in c["find"] or c.get("word"):
+            pat = r"\s+".join(re.escape(x) for x in c["find"].split(" "))
+            if c.get("word"):
+                pat = rf"(?<![\w’'-]){pat}(?![\w’'-])"
+            needle = max(c["find"].split(" "), key=len)
+            prep.append((re.compile(pat), needle, needle[:_K] if len(needle) >= _K else None))
+        else:
+            prep.append((None, c["find"], c["find"][:_K] if len(c["find"]) >= _K else None))
+    index, always = {}, []
+    for k, (_, _, key) in enumerate(prep):
+        (index.setdefault(key, []) if key else always).append(k)
+    return prep, index, always
+
+
+def _candidates(prep, texts):
+    """entries that may apply to these texts, in list order (applying order is part of the result)"""
+    _, index, always = prep
+    ks = set(always)
+    for v in texts:
+        for i in range(len(v) - _K + 1):
+            hit = index.get(v[i:i + _K])
+            if hit:
+                ks.update(hit)
+    return sorted(ks)
+
+
 def correct(src, dst, corrections, logf=None):
     """Apply CORRECTIONS (a list, or a path to a JSON file) to SRC and write DST; returns the number of changes."""
     if isinstance(corrections, str):
@@ -102,6 +138,7 @@ def correct(src, dst, corrections, logf=None):
     jhits = [0] * len(joins)
     used = dict.fromkeys(pairs, 0)
     hits = [0] * len(finds)
+    prep = _prepare(finds)
     log = []
     z = zipfile.ZipFile(src)
     files = {i.filename: z.read(i.filename) for i in z.infolist() if not i.filename.endswith("/")}
@@ -154,7 +191,13 @@ def correct(src, dst, corrections, logf=None):
                     used[t] += 1; changed = True
                     log.append(f"BLOCK\t{t}\t{pairs[t]}")
                     continue
-            for k, c in enumerate(finds):
+            def _texts():
+                return [v for a, v in (("text", el.text), ("tail", el.tail)) if v and not (a == "text" and tag in SKIP)]
+            todo = _candidates(prep, _texts())
+            while todo:
+                k = todo.pop(0)
+                c = finds[k]
+                rx, needle = prep[0][k][0], prep[0][k][1]
                 for attr in ("text", "tail"):
                     if attr == "text" and tag in SKIP:
                         continue
@@ -162,21 +205,22 @@ def correct(src, dst, corrections, logf=None):
                     if not v:
                         continue
                     if "regex" in c:
-                        nv, n_ = re.subn(c["regex"], c["replace"], v)
-                    elif " " in c["find"] or c.get("word"):
+                        nv, n_ = rx.subn(c["replace"], v)
+                    elif rx is not None:
                         # a space in the find string matches any run of whitespace (source line breaks)
-                        pat = r"\s+".join(re.escape(x) for x in c["find"].split(" "))
-                        if c.get("word"):
-                            pat = rf"(?<![\w’'-]){pat}(?![\w’'-])"
-                        nv, n_ = re.subn(pat, lambda m, r=c["replace"]: r, v)
-                    elif c["find"] in v:
-                        nv, n_ = v.replace(c["find"], c["replace"]), v.count(c["find"])
+                        if needle not in v:
+                            continue
+                        nv, n_ = rx.subn(lambda m, r=c["replace"]: r, v)
+                    elif needle in v:
+                        nv, n_ = v.replace(needle, c["replace"]), v.count(needle)
                     else:
                         continue
                     if n_:
                         hits[k] += n_
                         setattr(el, attr, nv)
                         changed = True
+                        # the new text may now hold what a later entry looks for: refresh the candidates
+                        todo = [j for j in _candidates(prep, _texts()) if j > k]
                         log.append(f"FIND\t{c['find']}\t{c['replace']}")
         for el in drop:
             parent, tail = el.getparent(), el.tail
