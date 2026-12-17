@@ -1,0 +1,8 @@
+[package]
+name = "etk-core"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dev-dependencies]
+regex = "1.13.2"

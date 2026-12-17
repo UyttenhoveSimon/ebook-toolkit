@@ -1,0 +1,44 @@
+//! Minimal `zipfile.ZipFile` equivalent: names in central-directory order, members read whole.
+use std::fs::File;
+use std::io::{BufReader, Read};
+use zip::ZipArchive;
+
+pub struct Zip {
+    ar: ZipArchive<BufReader<File>>,
+}
+
+impl Zip {
+    pub fn open(path: &str) -> zip::result::ZipResult<Self> {
+        Ok(Self {
+            ar: ZipArchive::new(BufReader::new(File::open(path)?))?,
+        })
+    }
+
+    /// Member names in the order of the central directory (`ZipFile.namelist()`).
+    pub fn namelist(&self) -> Vec<String> {
+        (0..self.ar.len())
+            .filter_map(|i| {
+                self.ar
+                    .name_for_index(i)
+                    .and_then(|r| r.ok())
+                    .map(|s| s.to_string())
+            })
+            .collect()
+    }
+
+    pub fn read(&mut self, name: &str) -> zip::result::ZipResult<Vec<u8>> {
+        let mut f = self.ar.by_name(name)?;
+        let mut v = Vec::with_capacity(f.size() as usize);
+        f.read_to_end(&mut v)?;
+        Ok(v)
+    }
+}
+
+/// `bytes.decode("utf-8", "ignore")`: invalid sequences are dropped, not replaced.
+pub fn decode_ignore(b: &[u8]) -> String {
+    let mut s = String::with_capacity(b.len());
+    for chunk in b.utf8_chunks() {
+        s.push_str(chunk.valid());
+    }
+    s
+}
