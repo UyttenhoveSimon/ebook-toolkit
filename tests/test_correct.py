@@ -118,3 +118,10 @@ def test_join_paragraph_cut_by_page_break(tmp_path):
     assert "<p>The market was <i>very</i> volatile that year.</p>" in z and "<p>hyphenated</p>" in z and z.count("<p>") == 3
     with pytest.raises(CorrectionError, match="join 'Next.': 0 hits, expected 1"):
         correct(src, out, [{"join": "Next.", "count": 1}, {"join": "volatile", "count": 1}, {"join": "Next.", "count": 1}])
+
+
+def test_join_key_ignores_spacing_fixed_before(tmp_path):
+    src = make_epub(str(tmp_path / "s.epub"), [("a.xhtml", "<p>the most</p><p>cost - effective way</p>", "")])
+    out = str(tmp_path / "t.epub")
+    assert correct(src, out, [{"regex": r"(?<=\w) - (?=\w)", "replace": "-"}, {"join": "cost - effective"}]) == 2
+    assert "<p>the most cost-effective way</p>" in zipfile.ZipFile(out).read("OEBPS/a.xhtml").decode()

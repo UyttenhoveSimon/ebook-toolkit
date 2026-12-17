@@ -14,7 +14,7 @@ The corrections file is JSON: a list whose items are either
   applied before the text corrections; or
 - ``{"join": "nombreux, et la", "count": 1}``: a block whose text starts with the given text is merged into the
   block just before it (a paragraph cut in two by a page break), joined with ``"sep"`` (default one space);
-  applied after the text corrections.
+  applied after the text corrections, the key compared on letters and digits only.
 
 Every correction must apply exactly as expected (a block pair at least once, a find/replace ``count`` times,
 default 1), otherwise nothing is written and the mismatches are reported. Every change is logged.
@@ -62,6 +62,11 @@ def _segments(el):
         if isinstance(ch.tag, str):
             yield from _segments(ch)
         yield ch, "tail"
+
+
+def _letters(t):
+    """letters and digits only: a join key still matches after spacing or punctuation fixes"""
+    return re.sub(r"[\W_]+", "", t or "").lower()
 
 
 def _leaf_block(el):
@@ -238,7 +243,7 @@ def correct(src, dst, corrections, logf=None):
                     start = j + len(c["find"]) + 1
         for k, c in enumerate(joins):
             for el in list(root.iter()):
-                if not _leaf_block(el) or not norm("".join(el.itertext())).startswith(norm(c["join"])):
+                if not _leaf_block(el) or not _letters("".join(el.itertext())).startswith(_letters(c["join"])):
                     continue
                 prev = el.getprevious()
                 while prev is not None and not isinstance(prev.tag, str):
