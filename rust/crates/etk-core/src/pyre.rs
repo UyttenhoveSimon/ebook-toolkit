@@ -21,6 +21,16 @@ pub fn translate(p: &str) -> String {
                 ('S', false) => out.push_str(r"[^\s\x1c-\x1f]"),
                 ('w', true) => out.push_str(W_IN_CLASS),
                 ('s', true) => out.push_str(S_IN_CLASS),
+                ('W', true) => out.push_str(&format!("[^{W_IN_CLASS}]")),
+                ('S', true) => out.push_str(&format!("[^{S_IN_CLASS}]")),
+                ('b', false) => out.push_str(&format!(
+                    "(?:(?<={w})(?!{w})|(?<!{w})(?={w}))",
+                    w = pytext::W
+                )),
+                ('B', false) => out.push_str(&format!(
+                    "(?:(?<={w})(?={w})|(?<!{w})(?!{w}))",
+                    w = pytext::W
+                )),
                 ('Z', false) => out.push_str(r"\z"),
                 _ => {
                     out.push(c);
@@ -211,6 +221,19 @@ mod tests {
             ("le écafé!, cafés".to_string(), 1)
         );
         assert_eq!(translate(r"[]a]\s"), r"[\]a][\s\x1c-\x1f]");
+        // Python: \b ignores combining marks, [^\W\d_] is letters plus non-decimal numbers
+        let rx = compile(r"\b\w+\b").unwrap();
+        let v: Vec<_> = rx
+            .find_iter("cafe\u{301} x\u{203f}y")
+            .map(|m| m.unwrap().as_str())
+            .collect();
+        assert_eq!(v, ["cafe", "x", "y"]);
+        let rx = compile(r"[^\W\d_]+").unwrap();
+        let v: Vec<_> = rx
+            .find_iter("ab12_²c")
+            .map(|m| m.unwrap().as_str())
+            .collect();
+        assert_eq!(v, ["ab", "²c"]);
     }
     #[test]
     fn repr_like_python() {

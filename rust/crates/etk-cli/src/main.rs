@@ -26,6 +26,17 @@ enum Cmd {
         #[arg(long)]
         log: Option<String>,
     },
+    /// Conservative fixes of text artifacts (page markers, spaced apostrophes, broken hyphens, lost dashes)
+    Polish {
+        src: String,
+        dst: String,
+        #[arg(long)]
+        dict: Option<String>,
+        #[arg(long, default_value = "en")]
+        lang: String,
+        #[arg(long)]
+        log: Option<String>,
+    },
     /// Show word-level differences between two EPUBs
     Diff {
         a: String,
@@ -37,6 +48,27 @@ enum Cmd {
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().cmd {
+        Cmd::Polish {
+            src,
+            dst,
+            dict,
+            lang,
+            log,
+        } => {
+            let dir =
+                dict.unwrap_or_else(|| etk_core::dicts::dict_dir().to_string_lossy().into_owned());
+            let fixes = etk_epub::polish::polish(&src, &dst, &dir, &lang, log.as_deref())
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            let s: Vec<String> = fixes.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            println!(
+                "{}",
+                if s.is_empty() {
+                    "no changes".to_string()
+                } else {
+                    s.join(" ")
+                }
+            );
+        }
         Cmd::Correct {
             src,
             dst,
