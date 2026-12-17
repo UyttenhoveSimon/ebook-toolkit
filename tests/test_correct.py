@@ -106,3 +106,15 @@ def test_drop_inline_elements(tmp_path):
     assert "nos minutes valent cher, campaign and 2" in t
     with pytest.raises(CorrectionError, match="drop sub:'q': 0 hits, expected 1"):
         correct(src, out, [{"drop": "sub", "text": "q"}])
+
+
+def test_join_paragraph_cut_by_page_break(tmp_path):
+    body = "<p>The market was <i>very</i></p>\n<p>volatile that year.</p>\n<p>Next.</p><p>hyphen- </p><p>ated</p>"
+    src = make_epub(str(tmp_path / "j.epub"), [("a.xhtml", body, "")])
+    out = str(tmp_path / "k.epub")
+    fx = [{"join": "volatile that", "count": 1}, {"join": "ated", "sep": "", "count": 1}, {"find": "hyphen-", "replace": "hyphen"}]
+    assert correct(src, out, fx) == 3
+    z = zipfile.ZipFile(out).read("OEBPS/a.xhtml").decode()
+    assert "<p>The market was <i>very</i> volatile that year.</p>" in z and "<p>hyphenated</p>" in z and z.count("<p>") == 3
+    with pytest.raises(CorrectionError, match="join 'Next.': 0 hits, expected 1"):
+        correct(src, out, [{"join": "Next.", "count": 1}, {"join": "volatile", "count": 1}, {"join": "Next.", "count": 1}])

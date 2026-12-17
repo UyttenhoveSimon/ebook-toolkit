@@ -11,7 +11,10 @@ The corrections file is JSON: a list whose items are either
 - ``{"drop": "sub", "text": "z", "count": 1}``: inline elements of that tag whose whole text is the given text are
   removed, their tail kept (stray scanner letters, page numbers printed inside the text); or
 - ``{"retag": "pre", "to": "p", "count": 13}``: elements renamed (e.g. footnotes wrongly set as preformatted text),
-  applied before the text corrections.
+  applied before the text corrections; or
+- ``{"join": "nombreux, et la", "count": 1}``: a block whose text starts with the given text is merged into the
+  block just before it (a paragraph cut in two by a page break), joined with ``"sep"`` (default one space);
+  applied after the text corrections.
 
 Every correction must apply exactly as expected (a block pair at least once, a find/replace ``count`` times,
 default 1), otherwise nothing is written and the mismatches are reported. Every change is logged.
@@ -61,6 +64,24 @@ def _segments(el):
         yield ch, "tail"
 
 
+def _leaf_block(el):
+    """a block element (p, li, ...) without block children"""
+    return (isinstance(el.tag, str) and etree.QName(el).localname.lower() in BLOCKS
+            and not any(isinstance(ch.tag, str) and etree.QName(ch).localname.lower() in BLOCKS for ch in el))
+
+
+def _join_into(prev, el, sep):
+    """move EL's content to the end of PREV (separated by SEP) and remove EL, keeping the whitespace after it"""
+    if len(prev):
+        prev[-1].tail = (prev[-1].tail or "").rstrip() + sep + (el.text or "").lstrip()
+    else:
+        prev.text = (prev.text or "").rstrip() + sep + (el.text or "").lstrip()
+    for ch in list(el):
+        prev.append(ch)
+    prev.tail = el.tail
+    el.getparent().remove(el)
+
+
 def correct(src, dst, corrections, logf=None):
     """Apply CORRECTIONS (a list, or a path to a JSON file) to SRC and write DST; returns the number of changes."""
     if isinstance(corrections, str):
@@ -72,6 +93,8 @@ def correct(src, dst, corrections, logf=None):
     rhits = [0] * len(retags)
     drops = [c for c in corrections if isinstance(c, dict) and "drop" in c]
     dhits = [0] * len(drops)
+    joins = [c for c in corrections if isinstance(c, dict) and "join" in c]
+    jhits = [0] * len(joins)
     used = dict.fromkeys(pairs, 0)
     hits = [0] * len(finds)
     log = []
@@ -213,12 +236,25 @@ def correct(src, dst, corrections, logf=None):
                     log.append(f"FIND*\t{c['find']}\t{c['replace']}")
                     segs = list(_segments(el)); full = "".join(getattr(o, a) or "" for o, a in segs)
                     start = j + len(c["find"]) + 1
+        for k, c in enumerate(joins):
+            for el in list(root.iter()):
+                if not _leaf_block(el) or not norm("".join(el.itertext())).startswith(norm(c["join"])):
+                    continue
+                prev = el.getprevious()
+                while prev is not None and not isinstance(prev.tag, str):
+                    prev = prev.getprevious()
+                if prev is None or not _leaf_block(prev):
+                    continue
+                _join_into(prev, el, c.get("sep", " "))
+                jhits[k] += 1; changed = True
+                log.append(f"JOIN\t{c['join']}\t")
         if changed:
             files[n] = etree.tostring(root, xml_declaration=True, encoding="utf-8")
     problems = [f"block not found: {k[:80]}" for k, v in used.items() if not v]
     problems += [f"find {c['find'][:60]!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(finds, hits) if h != c.get("count", 1)]
     problems += [f"drop {c['drop']}:{c['text']!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(drops, dhits) if h != c.get("count", 1)]
     problems += [f"retag {c['retag']!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(retags, rhits) if h != c.get("count", 1)]
+    problems += [f"join {c['join'][:60]!r}: {h} hits, expected {c.get('count', 1)}" for c, h in zip(joins, jhits) if h != c.get("count", 1)]
     if problems:
         raise CorrectionError("; ".join(problems))
     with zipfile.ZipFile(dst, "w") as zo:
