@@ -8,3 +8,4 @@ tessdata_best/
 out/
 .coverage*
 coverage.json
+!rust/crates/etk-epub/tests/fixtures/*.epub

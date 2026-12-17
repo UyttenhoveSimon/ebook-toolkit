@@ -220,7 +220,140 @@ impl Doc {
         None
     }
 
-    // ---- serialisation ----
+    // ---- editing (lxml equivalents) ----
+
+    /// `etree.Element(name)`: a new detached element
+    pub fn new_element(&mut self, name: &str) -> usize {
+        self.nodes.push(Node {
+            kind: Kind::Element {
+                name: name.to_string(),
+                ns: vec![],
+                attrs: vec![],
+            },
+            text: None,
+            tail: None,
+            children: vec![],
+            parent: None,
+        });
+        self.nodes.len() - 1
+    }
+
+    /// qualified element name
+    pub fn name(&self, id: usize) -> &str {
+        match &self.nodes[id].kind {
+            Kind::Element { name, .. } => name,
+            _ => "",
+        }
+    }
+
+    /// `el.tag = name`
+    pub fn set_name(&mut self, id: usize, new: &str) {
+        if let Kind::Element { name, .. } = &mut self.nodes[id].kind {
+            *name = new.to_string();
+        }
+    }
+
+    pub fn attrs(&self, id: usize) -> &[(String, String)] {
+        match &self.nodes[id].kind {
+            Kind::Element { attrs, .. } => attrs,
+            _ => &[],
+        }
+    }
+
+    pub fn ns_decls(&self, id: usize) -> &[(String, String)] {
+        match &self.nodes[id].kind {
+            Kind::Element { ns, .. } => ns,
+            _ => &[],
+        }
+    }
+
+    pub fn ns_decls_mut(&mut self, id: usize) -> Option<&mut Vec<(String, String)>> {
+        match &mut self.nodes[id].kind {
+            Kind::Element { ns, .. } => Some(ns),
+            _ => None,
+        }
+    }
+
+    /// `el.get(k)`
+    pub fn attr(&self, id: usize, k: &str) -> Option<&str> {
+        self.attrs(id)
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// `el.set(k, v)`: in place if present, else appended
+    pub fn set_attr(&mut self, id: usize, k: &str, v: &str) {
+        if let Kind::Element { attrs, .. } = &mut self.nodes[id].kind {
+            match attrs.iter_mut().find(|(n, _)| n == k) {
+                Some(a) => a.1 = v.to_string(),
+                None => attrs.push((k.to_string(), v.to_string())),
+            }
+        }
+    }
+
+    /// `del el.attrib[k]`
+    pub fn del_attr(&mut self, id: usize, k: &str) {
+        if let Kind::Element { attrs, .. } = &mut self.nodes[id].kind {
+            attrs.retain(|(n, _)| n != k);
+        }
+    }
+
+    /// `parent.index(child)`
+    pub fn index(&self, parent: usize, child: usize) -> usize {
+        self.nodes[parent]
+            .children
+            .iter()
+            .position(|&c| c == child)
+            .unwrap()
+    }
+
+    /// `parent.insert(i, el)`: moves el (with its tail) to position i of parent
+    pub fn insert(&mut self, parent: usize, i: usize, id: usize) {
+        self.remove(id);
+        self.nodes[id].parent = Some(parent);
+        let i = i.min(self.nodes[parent].children.len());
+        self.nodes[parent].children.insert(i, id);
+    }
+
+    /// `parent.replace(old, new)`: new (with its tail) takes old's place; old leaves with its tail
+    pub fn replace(&mut self, parent: usize, old: usize, new: usize) {
+        self.remove(new);
+        let i = self.index(parent, old);
+        self.nodes[parent].children[i] = new;
+        self.nodes[old].parent = None;
+        self.nodes[new].parent = Some(parent);
+    }
+
+    /// `etree.tostring(el, method="xml", encoding="unicode")` of a sub-element: the namespace declarations
+    /// of its ancestors are copied onto it (lxml's `_copyParentNamespaces`); its tail follows (`with_tail=True`)
+    pub fn subtree_string(&self, id: usize) -> String {
+        let mut d = self.clone();
+        let mut extra: Vec<(String, String)> = vec![];
+        let mut cur = d.nodes[id].parent;
+        while let Some(p) = cur {
+            for (k, v) in d.ns_decls(p) {
+                let own = d
+                    .ns_decls(id)
+                    .iter()
+                    .chain(extra.iter())
+                    .any(|(x, _)| x == k);
+                if !own {
+                    extra.push((k.clone(), v.clone()));
+                }
+            }
+            cur = d.nodes[p].parent;
+        }
+        if let Some(ns) = d.ns_decls_mut(id) {
+            ns.extend(extra);
+        }
+        let mut s = String::new();
+        d.write(id, &mut s);
+        if let Some(t) = &d.nodes[id].tail {
+            escape_text(t, &mut s);
+        }
+        s
+    }
 
     /// `etree.tostring(root, xml_declaration=True, encoding="utf-8")`
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -451,6 +584,8 @@ struct P<'a> {
     doctype: bool,
     /// lxml's default parser (resolve_entities=True): an undeclared entity is an error even with a DOCTYPE
     strict: bool,
+    /// `XMLParser(recover=True)`: undeclared namespace prefixes are kept as plain names
+    recover: bool,
 }
 
 fn is_name_char(c: char) -> bool {
@@ -573,22 +708,29 @@ fn add_text(nodes: &mut [Node], el: usize, t: &str) {
 
 /// `etree.fromstring(raw, etree.XMLParser(huge_tree=True, resolve_entities=False))`
 pub fn parse(raw: &[u8]) -> Result<Doc, XmlError> {
-    parse_with(raw, false)
+    parse_with(raw, false, false)
+}
+
+/// `etree.fromstring(raw, etree.XMLParser(recover=True))`, as far as the library needs: undeclared namespace
+/// prefixes are tolerated (other malformations still fail)
+pub fn parse_recover(raw: &[u8]) -> Result<Doc, XmlError> {
+    parse_with(raw, false, true)
 }
 
 /// `etree.fromstring(raw)` with lxml's default parser: undeclared entities are errors. Entities declared in an
 /// internal DTD subset (lxml would substitute them; none in the library) are errors too.
 pub fn parse_default(raw: &[u8]) -> Result<Doc, XmlError> {
-    parse_with(raw, true)
+    parse_with(raw, true, false)
 }
 
-fn parse_with(raw: &[u8], strict: bool) -> Result<Doc, XmlError> {
+fn parse_with(raw: &[u8], strict: bool, recover: bool) -> Result<Doc, XmlError> {
     let text = decode(raw)?.replace("\r\n", "\n").replace('\r', "\n");
     let mut p = P {
         s: &text,
         i: 0,
         doctype: false,
         strict,
+        recover,
     };
     let mut nodes: Vec<Node> = Vec::new();
     let mut xhtml = false;
@@ -752,7 +894,7 @@ fn parse_with(raw: &[u8], strict: bool) -> Result<Doc, XmlError> {
                             found = matches!(&nodes[n].kind, Kind::Element { ns, .. } if ns.iter().any(|(k, _)| *k == key));
                             cur = nodes[n].parent;
                         }
-                        if !found {
+                        if !found && !p.recover {
                             return err(format!("Namespace prefix {pfx} is not defined"));
                         }
                     }

@@ -50,6 +50,15 @@ enum Cmd {
         #[arg(long, default_value = "/dev/null")]
         log: String,
     },
+    /// Debug: tinycss2-style dump of a stylesheet read from stdin
+    #[command(hide = true)]
+    CssDump,
+    /// Rebuild an EPUB into strict EPUB 3 (text unchanged); META is an optional JSON file
+    Rebuild {
+        src: String,
+        dst: String,
+        meta: Option<String>,
+    },
     /// Show word-level differences between two EPUBs
     Diff {
         a: String,
@@ -79,6 +88,25 @@ fn main() -> anyhow::Result<()> {
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
             let s: Vec<String> = st.iter().map(|(k, v)| format!("{k}={v}")).collect();
             println!("{}", s.join(" "));
+        }
+        Cmd::CssDump => {
+            let mut b = Vec::new();
+            std::io::Read::read_to_end(&mut std::io::stdin(), &mut b)?;
+            print!(
+                "{}",
+                etk_epub::css::dump(&etk_epub::zipfile::decode_ignore(&b))
+            );
+        }
+        Cmd::Rebuild { src, dst, meta } => {
+            let m: Option<serde_json::Value> = match meta {
+                Some(p) => Some(serde_json::from_reader(std::fs::File::open(p)?)?),
+                None => None,
+            };
+            println!(
+                "{}",
+                etk_epub::rebuild::rebuild(&src, &dst, m.as_ref())
+                    .map_err(|e| anyhow::anyhow!("{e}"))?
+            );
         }
         Cmd::Polish {
             src,

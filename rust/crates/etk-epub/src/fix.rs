@@ -91,7 +91,7 @@ impl Files {
     }
 }
 
-fn entities_to_numeric(t: &str) -> String {
+pub fn entities_to_numeric(t: &str) -> String {
     pyre::replace_with(&NAMED, t, |c| {
         let name = &c[1];
         match NAME2CODEPOINT.iter().find(|(n, _)| *n == name) {
