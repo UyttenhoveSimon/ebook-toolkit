@@ -4,8 +4,7 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
-[dev-dependencies]
-regex = "1.13.2"
-
 [dependencies]
 fancy-regex = "0.21.0"
+percent-encoding = "2.3.2"
+regex = "1.13.2"

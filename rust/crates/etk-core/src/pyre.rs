@@ -32,6 +32,12 @@ pub fn translate(p: &str) -> String {
                     w = pytext::W
                 )),
                 ('Z', false) => out.push_str(r"\z"),
+                // Python allows escaping any non-alphanumeric character (re.escape writes "\ ", "\#", "\~")
+                (e, _) if e.is_ascii_punctuation() => {
+                    out.push('\\');
+                    out.push(e);
+                }
+                (e, _) if !e.is_ascii_alphanumeric() => out.push(e),
                 _ => {
                     out.push(c);
                     out.push(e);
@@ -76,6 +82,94 @@ pub fn translate(p: &str) -> String {
 
 pub fn compile(p: &str) -> Result<Regex, fancy_regex::Error> {
     Regex::new(&translate(p))
+}
+
+/// `re.compile(p).fullmatch`-able pattern
+pub fn compile_full(p: &str) -> Result<Regex, fancy_regex::Error> {
+    Regex::new(&format!(r"\A(?:{})\z", translate(p)))
+}
+
+/// `re.compile(p).match`-able pattern (anchored at the start only)
+pub fn compile_start(p: &str) -> Result<Regex, fancy_regex::Error> {
+    Regex::new(&format!(r"\A(?:{})", translate(p)))
+}
+
+/// Python's `re.escape`: a backslash before each of `()[]{}?*+-|^$\.&~# \t\n\r\v\f`
+pub fn py_escape(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        if "()[]{}?*+-|^$\\.&~# \t\n\r\x0b\x0c".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `str.isalpha()` of one character: Unicode categories L*
+pub fn isalpha(c: char) -> bool {
+    static L: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^\p{L}$").unwrap());
+    let mut b = [0; 4];
+    L.is_match(c.encode_utf8(&mut b))
+}
+
+/// `s[:1].islower()`
+pub fn first_islower(s: &str) -> bool {
+    s.chars().next().is_some_and(char::is_lowercase)
+}
+
+/// `s[:1].isalpha()`
+pub fn first_isalpha(s: &str) -> bool {
+    s.chars().next().is_some_and(isalpha)
+}
+
+/// `urllib.parse.unquote`
+pub fn unquote(s: &str) -> String {
+    percent_encoding::percent_decode_str(s)
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
+/// `urllib.parse.quote` (safe="/")
+pub fn quote(s: &str) -> String {
+    const SET: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'-')
+        .remove(b'~')
+        .remove(b'/');
+    percent_encoding::utf8_percent_encode(s, SET).to_string()
+}
+
+/// `posixpath.relpath(path, start)` for relative paths
+pub fn relpath(path: &str, start: &str) -> String {
+    let parts = |p: &str| -> Vec<String> {
+        p.split('/')
+            .filter(|x| !x.is_empty() && *x != ".")
+            .map(str::to_string)
+            .collect()
+    };
+    let norm = |v: Vec<String>| {
+        let mut out: Vec<String> = Vec::new();
+        for x in v {
+            if x == ".." && out.last().is_some_and(|l| l != "..") {
+                out.pop();
+            } else {
+                out.push(x);
+            }
+        }
+        out
+    };
+    let (p, s) = (norm(parts(path)), norm(parts(start)));
+    let k = p.iter().zip(&s).take_while(|(a, b)| a == b).count();
+    let mut rel: Vec<String> = vec!["..".to_string(); s.len() - k];
+    rel.extend(p[k..].iter().cloned());
+    if rel.is_empty() {
+        ".".to_string()
+    } else {
+        rel.join("/")
+    }
 }
 
 /// `re.escape`-equivalent: the text as a literal pattern.
@@ -234,6 +328,30 @@ mod tests {
             .map(|m| m.unwrap().as_str())
             .collect();
         assert_eq!(v, ["ab", "²c"]);
+    }
+    #[test]
+    fn python_helpers() {
+        assert_eq!(py_escape("A-B C.d#"), r"A\-B\ C\.d\#");
+        assert!(
+            compile(&py_escape("x (y) & z~"))
+                .unwrap()
+                .is_match("x (y) & z~")
+                .unwrap()
+        );
+        assert_eq!(relpath("OEBPS/img/a.jpg", "OEBPS"), "img/a.jpg");
+        assert_eq!(relpath("img/a.jpg", "OEBPS/text"), "../../img/a.jpg");
+        assert_eq!(quote("a b/é~.jpg"), "a%20b/%C3%A9~.jpg");
+        assert!(
+            compile_full(r"\d+").unwrap().is_match("12").unwrap()
+                && !compile_full(r"\d+").unwrap().is_match("12a").unwrap()
+        );
+        assert!(
+            compile_start(r"\s*([•\-–]|\(?\d+[.)])")
+                .unwrap()
+                .is_match("- x")
+                .unwrap()
+        );
+        assert!(isalpha('é') && !isalpha('\u{301}') && !isalpha('Ⅻ'));
     }
     #[test]
     fn repr_like_python() {

@@ -37,6 +37,19 @@ enum Cmd {
         #[arg(long)]
         log: Option<String>,
     },
+    /// Minimal structural EPUB repair
+    Fix { src: String, dst: String },
+    /// Repair EPUB text damaged by bad PDF conversions
+    Repair {
+        src: String,
+        dst: String,
+        #[arg(long)]
+        dict: Option<String>,
+        #[arg(long, default_value = "en")]
+        lang: String,
+        #[arg(long, default_value = "/dev/null")]
+        log: String,
+    },
     /// Show word-level differences between two EPUBs
     Diff {
         a: String,
@@ -48,6 +61,25 @@ enum Cmd {
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().cmd {
+        Cmd::Fix { src, dst } => {
+            let ch = etk_epub::fix::fix(&src, &dst).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let first: Vec<String> = ch.iter().take(8).map(|c| etk_core::pyre::repr(c)).collect();
+            println!("{} [{}]", ch.len(), first.join(", "));
+        }
+        Cmd::Repair {
+            src,
+            dst,
+            dict,
+            lang,
+            log,
+        } => {
+            let dir =
+                dict.unwrap_or_else(|| etk_core::dicts::dict_dir().to_string_lossy().into_owned());
+            let st = etk_epub::repair::reflow(&src, &dst, &dir, &lang, &log)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            let s: Vec<String> = st.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            println!("{}", s.join(" "));
+        }
         Cmd::Polish {
             src,
             dst,

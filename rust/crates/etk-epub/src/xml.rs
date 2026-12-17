@@ -386,7 +386,7 @@ fn write_attr(k: &str, v: &str, s: &mut String) {
     s.push('"');
 }
 
-fn escape_text(t: &str, s: &mut String) {
+pub(crate) fn escape_text(t: &str, s: &mut String) {
     for c in t.chars() {
         match c {
             '&' => s.push_str("&amp;"),
@@ -398,7 +398,7 @@ fn escape_text(t: &str, s: &mut String) {
     }
 }
 
-fn escape_attr(t: &str, s: &mut String) {
+pub(crate) fn escape_attr(t: &str, s: &mut String) {
     for c in t.chars() {
         match c {
             '&' => s.push_str("&amp;"),
@@ -449,6 +449,8 @@ struct P<'a> {
     s: &'a str,
     i: usize,
     doctype: bool,
+    /// lxml's default parser (resolve_entities=True): an undeclared entity is an error even with a DOCTYPE
+    strict: bool,
 }
 
 fn is_name_char(c: char) -> bool {
@@ -517,7 +519,9 @@ impl<'a> P<'a> {
             "gt" => Ok('>'),
             "quot" => Ok('"'),
             "apos" => Ok('\''),
-            n if self.doctype && !n.is_empty() && n.chars().all(is_name_char) => Err(n.to_string()),
+            n if self.doctype && !self.strict && !n.is_empty() && n.chars().all(is_name_char) => {
+                Err(n.to_string())
+            }
             n => return err(format!("Entity '{n}' not defined")),
         })
     }
@@ -567,12 +571,24 @@ fn add_text(nodes: &mut [Node], el: usize, t: &str) {
     slot.get_or_insert_with(String::new).push_str(t);
 }
 
+/// `etree.fromstring(raw, etree.XMLParser(huge_tree=True, resolve_entities=False))`
 pub fn parse(raw: &[u8]) -> Result<Doc, XmlError> {
+    parse_with(raw, false)
+}
+
+/// `etree.fromstring(raw)` with lxml's default parser: undeclared entities are errors. Entities declared in an
+/// internal DTD subset (lxml would substitute them; none in the library) are errors too.
+pub fn parse_default(raw: &[u8]) -> Result<Doc, XmlError> {
+    parse_with(raw, true)
+}
+
+fn parse_with(raw: &[u8], strict: bool) -> Result<Doc, XmlError> {
     let text = decode(raw)?.replace("\r\n", "\n").replace('\r', "\n");
     let mut p = P {
         s: &text,
         i: 0,
         doctype: false,
+        strict,
     };
     let mut nodes: Vec<Node> = Vec::new();
     let mut xhtml = false;

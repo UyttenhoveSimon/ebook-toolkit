@@ -6,6 +6,18 @@ const XHTML: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"h
 
 /// docs: (file name, body html); written under OEBPS/ with a minimal OPF
 pub fn make_epub(path: &str, docs: &[(&str, &str)]) {
+    make_epub_with(path, docs, "T", &[], true)
+}
+
+/// as make_epub, with a title, extra files (name under OEBPS/, bytes, media type) and mimetype placement;
+/// a body that starts with `<?xml` or `<html` is written as is
+pub fn make_epub_with(
+    path: &str,
+    docs: &[(&str, &str)],
+    title: &str,
+    extra: &[(&str, &[u8], &str)],
+    mimetype_first: bool,
+) {
     let mut files: Vec<(String, Vec<u8>)> = vec![(
         "META-INF/container.xml".into(),
         b"<?xml version=\"1.0\"?><container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>".to_vec(),
@@ -20,11 +32,29 @@ pub fn make_epub(path: &str, docs: &[(&str, &str)]) {
             &format!("<item id=\"d{k}\" href=\"{fn_}\" media-type=\"application/xhtml+xml\"/>");
         refs += &format!("<itemref idref=\"d{k}\"/>");
     }
+    for (k, (n, data, mt)) in extra.iter().enumerate() {
+        files.push((format!("OEBPS/{n}"), data.to_vec()));
+        items += &format!("<item id=\"f{k}\" href=\"{n}\" media-type=\"{mt}\"/>");
+    }
     let opf = format!(
-        "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>T</dc:title><dc:language>en</dc:language></metadata><manifest>{items}</manifest><spine>{refs}</spine></package>"
+        "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"id\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">x</dc:identifier><dc:title>{title}</dc:title><dc:language>en</dc:language></metadata><manifest>{items}</manifest><spine>{refs}</spine></package>"
     );
     files.push(("OEBPS/content.opf".into(), opf.into_bytes()));
-    write_epub(path, &files).unwrap();
+    if mimetype_first {
+        write_epub(path, &files).unwrap();
+    } else {
+        use std::io::Write;
+        let mut w = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        for (n, b) in files
+            .iter()
+            .chain([&("mimetype".to_string(), b"application/epub+zip".to_vec())])
+        {
+            w.start_file(n.as_str(), zip::write::SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(b).unwrap();
+        }
+        w.finish().unwrap();
+    }
 }
 
 /// one member as text
@@ -268,3 +298,25 @@ pub fn dict_dir(dir: &std::path::Path) -> String {
     }
     dir.to_string_lossy().into_owned()
 }
+
+/// every .xhtml member, sorted by name, joined
+pub fn html(path: &str) -> String {
+    let mut z = Zip::open(path).unwrap();
+    let mut names = z.namelist();
+    names.sort();
+    names
+        .iter()
+        .filter(|n| n.ends_with(".xhtml"))
+        .map(|n| decode_ignore(&z.read(n).unwrap()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// hermetic dictionaries: no system word list
+pub fn no_system_words() {
+    // SAFETY: tests only ever set this one variable, always to the same value
+    unsafe { std::env::set_var("EBOOK_TOOLKIT_SYSTEM_WORDS", "") };
+}
+
+/// a small PNG
+pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0:~\x9bU\0\0\0\nIDATx\x9cc\xfa\x0f\0\0\x01\x01\0\x05\x18\xd8N\0\0\0\0IEND\xaeB`\x82";
