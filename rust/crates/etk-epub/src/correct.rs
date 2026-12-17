@@ -1,0 +1,616 @@
+//! Apply hand-made text corrections to an EPUB, verifiably (port of `epub/correct.py`; see its docstring for
+//! the JSON format). Every correction must apply exactly as expected, otherwise nothing is written and the
+//! mismatches are reported; every change is logged.
+use crate::xml::{self, Doc, Slot};
+use crate::zipfile::{Zip, write_epub};
+use etk_core::{pyre, pytext};
+use fancy_regex::Regex;
+use serde_json::Value;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::LazyLock;
+
+const BLOCKS: &[&str] = &[
+    "p",
+    "li",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "dd",
+    "dt",
+    "td",
+    "th",
+    "blockquote",
+    "div",
+];
+const SKIP: &[&str] = &["pre", "code", "script", "style"];
+const K: usize = 4;
+
+static WS: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(&format!("{}+", pytext::S)).unwrap());
+
+#[derive(Debug)]
+pub struct CorrectionError(pub String);
+
+impl std::fmt::Display for CorrectionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CorrectionError {}
+
+type Res<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn bad(m: String) -> Box<dyn std::error::Error> {
+    Box::new(CorrectionError(m))
+}
+
+/// `re.sub(r"\s+", " ", t or "").strip()`
+pub fn norm(t: &str) -> String {
+    pytext::strip(&WS.replace_all(t, " ")).to_string()
+}
+
+/// letters and digits only, lowercased: a join key still matches after spacing or punctuation fixes
+fn letters(t: &str) -> String {
+    static NON_WORD: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"[^\p{L}\p{N}]+").unwrap());
+    NON_WORD.replace_all(t, "").to_lowercase()
+}
+
+fn take(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+fn count_of(c: &Value) -> i64 {
+    c.get("count").and_then(Value::as_i64).unwrap_or(1)
+}
+
+fn str_of<'a>(c: &'a Value, k: &str) -> &'a str {
+    c.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+struct Find {
+    /// the find string (a regex entry without one reports its pattern)
+    find: String,
+    replace: String,
+    count: i64,
+    regex: Option<String>,
+    word: bool,
+    /// set by prepare(): compiled pattern (regex, spaced or word entries) and plain needle
+    rx: Option<Regex>,
+    needle: Option<String>,
+}
+
+impl Find {
+    fn is_regex(&self) -> bool {
+        self.regex.is_some()
+    }
+}
+
+/// index where the replacement only inserts one space into the find string (char index)
+fn space_insert(f: &str, r: &str) -> Option<usize> {
+    let (f, r): (Vec<char>, Vec<char>) = (f.chars().collect(), r.chars().collect());
+    if r.len() != f.len() + 1 {
+        return None;
+    }
+    let k = (0..f.len()).find(|&i| f[i] != r[i]).unwrap_or(f.len());
+    (r[k] == ' ' && r[..k].iter().chain(&r[k + 1..]).eq(f.iter())).then_some(k)
+}
+
+/// index of the space the replacement removes from the find string (char index)
+fn space_delete(f: &str, r: &str) -> Option<usize> {
+    let (fc, rc): (Vec<char>, Vec<char>) = (f.chars().collect(), r.chars().collect());
+    if fc.len() != rc.len() + 1 {
+        return None;
+    }
+    let k = (0..rc.len()).find(|&i| fc[i] != rc[i]).unwrap_or(rc.len());
+    (fc[k] == ' ' && fc[..k].iter().chain(&fc[k + 1..]).eq(rc.iter())).then_some(k)
+}
+
+/// what the replacement removes when it straddles inline markup: one space, or a line-break hyphen with its
+/// space ("tribu-</i> <i>nals"); (char index, separator pattern, length)
+fn cut(f: &str, r: &str) -> Option<(usize, String, usize)> {
+    if let Some(k) = space_delete(f, r) {
+        return Some((k, format!("{}+", pytext::S), 1));
+    }
+    if f.matches("- ").count() == 1 && f.replace("- ", "") == r {
+        return Some((
+            f[..f.find("- ").unwrap()].chars().count(),
+            format!("-{}+", pytext::S),
+            2,
+        ));
+    }
+    None
+}
+
+fn byte_at(s: &str, chars: usize) -> usize {
+    s.char_indices().nth(chars).map_or(s.len(), |(i, _)| i)
+}
+
+fn is_block(d: &Doc, id: usize) -> bool {
+    d.is_element(id) && BLOCKS.contains(&d.localname(id).to_lowercase().as_str())
+}
+
+/// a block element (p, li, ...) without block children
+fn leaf_block(d: &Doc, id: usize) -> bool {
+    is_block(d, id) && !d.nodes[id].children.iter().any(|&c| is_block(d, c))
+}
+
+/// (node, slot) text pieces of a block in reading order
+fn segments(d: &Doc, id: usize, out: &mut Vec<(usize, Slot)>) {
+    out.push((id, Slot::Text));
+    for &c in &d.nodes[id].children {
+        if d.is_element(c) {
+            segments(d, c, out);
+        }
+        out.push((c, Slot::Tail));
+    }
+}
+
+fn segs_full(d: &Doc, id: usize) -> (Vec<(usize, Slot)>, String) {
+    let mut segs = Vec::new();
+    segments(d, id, &mut segs);
+    let full = segs
+        .iter()
+        .map(|&(o, a)| d.get(o, a).unwrap_or(""))
+        .collect();
+    (segs, full)
+}
+
+/// move EL's content to the end of PREV (separated by SEP) and remove EL, keeping the whitespace after it
+fn join_into(d: &mut Doc, prev: usize, el: usize, sep: &str) {
+    let lead = d.nodes[el].text.clone().unwrap_or_default();
+    let lead = lead.trim_start_matches(pytext::is_space);
+    let (tgt, slot) = match d.nodes[prev].children.last() {
+        Some(&last) => (last, Slot::Tail),
+        None => (prev, Slot::Text),
+    };
+    let cur = d
+        .get(tgt, slot)
+        .unwrap_or("")
+        .trim_end_matches(pytext::is_space)
+        .to_string();
+    d.set(tgt, slot, Some(format!("{cur}{sep}{lead}")));
+    for ch in d.nodes[el].children.clone() {
+        d.append(prev, ch);
+    }
+    d.nodes[prev].tail = d.nodes[el].tail.clone();
+    d.remove(el);
+}
+
+struct Prep {
+    index: HashMap<String, Vec<usize>>,
+    always: Vec<usize>,
+}
+
+fn prepare(finds: &mut [Find]) -> Res<Prep> {
+    let mut index: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut always = Vec::new();
+    for (k, c) in finds.iter_mut().enumerate() {
+        let key = if let Some(r) = &c.regex {
+            c.rx = Some(pyre::compile(r)?);
+            None
+        } else {
+            let word = c.word;
+            let needle = if c.find.contains(' ') || word {
+                let pieces: Vec<&str> = c.find.split(' ').collect();
+                let mut pat = pieces
+                    .iter()
+                    .map(|x| pyre::escape(x))
+                    .collect::<Vec<_>>()
+                    .join(&format!("{}+", pytext::S));
+                if word {
+                    pat = format!(r"(?<![\p{{L}}\p{{N}}_’'-]){pat}(?![\p{{L}}\p{{N}}_’'-])");
+                }
+                c.rx = Some(Regex::new(&pat)?);
+                // the first longest piece, as Python's max()
+                let mut best = pieces[0];
+                for p in &pieces[1..] {
+                    if p.chars().count() > best.chars().count() {
+                        best = p;
+                    }
+                }
+                best.to_string()
+            } else {
+                c.find.clone()
+            };
+            let key = (needle.chars().count() >= K).then(|| take(&needle, K));
+            c.needle = Some(needle);
+            key
+        };
+        match key {
+            Some(key) => index.entry(key).or_default().push(k),
+            None => always.push(k),
+        }
+    }
+    Ok(Prep { index, always })
+}
+
+fn node_texts(d: &Doc, id: usize, tag: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    if let Some(t) = &d.nodes[id].text
+        && !t.is_empty()
+        && !SKIP.contains(&tag)
+    {
+        v.push(t.clone());
+    }
+    if let Some(t) = &d.nodes[id].tail
+        && !t.is_empty()
+    {
+        v.push(t.clone());
+    }
+    v
+}
+
+/// entries that may apply to these texts, in list order
+fn candidates(p: &Prep, texts: &[String]) -> Vec<usize> {
+    let mut ks: BTreeSet<usize> = p.always.iter().copied().collect();
+    for v in texts {
+        let idx: Vec<usize> = v.char_indices().map(|(i, _)| i).chain([v.len()]).collect();
+        for w in idx.windows(K + 1) {
+            if let Some(hit) = p.index.get(&v[w[0]..w[K]]) {
+                ks.extend(hit);
+            }
+        }
+    }
+    ks.into_iter().collect()
+}
+
+/// Apply CORRECTIONS (the parsed JSON list) to SRC and write DST; returns (number of changes, log lines).
+pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<String>)> {
+    let list = corrections
+        .as_array()
+        .ok_or_else(|| bad("corrections must be a list".into()))?;
+    // block pairs: a dict keyed by the normalised old text (last value wins, first position kept)
+    let mut pair_keys: Vec<String> = Vec::new();
+    let mut pairs: HashMap<String, Option<String>> = HashMap::new();
+    let mut finds: Vec<Find> = Vec::new();
+    let (mut retags, mut drops, mut joins) = (Vec::new(), Vec::new(), Vec::new());
+    for c in list {
+        if let Some(pr) = c.as_array() {
+            let k = norm(pr.first().and_then(Value::as_str).unwrap_or(""));
+            if !pairs.contains_key(&k) {
+                pair_keys.push(k.clone());
+            }
+            pairs.insert(k, pr.get(1).and_then(Value::as_str).map(str::to_string));
+        } else if c.is_object() {
+            if c.get("find").is_some() || c.get("regex").is_some() {
+                let regex = c.get("regex").and_then(Value::as_str).map(str::to_string);
+                finds.push(Find {
+                    find: c
+                        .get("find")
+                        .and_then(Value::as_str)
+                        .map_or_else(|| regex.clone().unwrap_or_default(), str::to_string),
+                    replace: str_of(c, "replace").to_string(),
+                    count: count_of(c),
+                    regex,
+                    word: c
+                        .get("word")
+                        .is_some_and(|w| w.as_bool().unwrap_or(!w.is_null())),
+                    rx: None,
+                    needle: None,
+                });
+            }
+            if c.get("retag").is_some() {
+                retags.push(c);
+            }
+            if c.get("drop").is_some() {
+                drops.push(c);
+            }
+            if c.get("join").is_some() {
+                joins.push(c);
+            }
+        }
+    }
+    let mut used: HashMap<String, usize> = pair_keys.iter().map(|k| (k.clone(), 0)).collect();
+    let (mut rhits, mut dhits, mut jhits) = (
+        vec![0i64; retags.len()],
+        vec![0i64; drops.len()],
+        vec![0i64; joins.len()],
+    );
+    let mut hits = vec![0i64; finds.len()];
+    let prep = prepare(&mut finds)?;
+    let mut log: Vec<String> = Vec::new();
+
+    let mut z = Zip::open(src)?;
+    let mut names: Vec<String> = Vec::new();
+    for n in z.namelist() {
+        if !n.ends_with('/') && !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    let mut files: Vec<(String, Vec<u8>)> = Vec::with_capacity(names.len());
+    for n in names {
+        let b = z.read(&n)?;
+        files.push((n, b));
+    }
+    for (n, raw) in files.iter_mut() {
+        let low = n.to_lowercase();
+        if !(low.ends_with(".xhtml") || low.ends_with(".html") || low.ends_with(".htm")) {
+            continue;
+        }
+        let Ok(mut d) = xml::parse(raw) else { continue };
+        let root = d.root;
+        let mut changed = false;
+        let mut drop_list: Vec<usize> = Vec::new();
+        for (k, c) in drops.iter().enumerate() {
+            let (tag, text) = (str_of(c, "drop"), str_of(c, "text"));
+            for el in d.iter(root) {
+                if d.is_element(el) && d.localname(el) == tag && norm(&d.itertext(el)) == norm(text)
+                {
+                    let parent = d
+                        .parent(el)
+                        .ok_or_else(|| bad("drop: element without parent".into()))?;
+                    let mut tail = d.nodes[el].tail.clone().unwrap_or_default();
+                    let inner = d.itertext(el);
+                    if inner.chars().last().is_some_and(pytext::is_space)
+                        && !tail.chars().next().is_some_and(pytext::is_space)
+                    {
+                        tail = format!(" {tail}"); // the dropped letters carried the word space
+                    }
+                    match d.previous(el) {
+                        Some(prev) => {
+                            d.nodes[prev].tail =
+                                Some(d.nodes[prev].tail.clone().unwrap_or_default() + &tail)
+                        }
+                        None => {
+                            d.nodes[parent].text =
+                                Some(d.nodes[parent].text.clone().unwrap_or_default() + &tail)
+                        }
+                    }
+                    d.remove(el);
+                    dhits[k] += 1;
+                    changed = true;
+                    log.push(format!("DROP\t{tag}:{text}\t"));
+                }
+            }
+        }
+        for (k, c) in retags.iter().enumerate() {
+            let (from, to) = (str_of(c, "retag"), str_of(c, "to"));
+            for el in d.iter(root) {
+                if d.is_element(el) && d.localname(el) == from {
+                    d.set_localname(el, to);
+                    rhits[k] += 1;
+                    changed = true;
+                    log.push(format!("RETAG\t{from}\t{to}"));
+                }
+            }
+        }
+        for el in d.iter(root) {
+            if !d.is_element(el) {
+                continue;
+            }
+            let tag = d.localname(el).to_lowercase();
+            if !pairs.is_empty()
+                && BLOCKS.contains(&tag.as_str())
+                && !d.nodes[el].children.iter().any(|&c| is_block(&d, c))
+            {
+                let t = norm(&d.itertext(el));
+                if let Some(new) = pairs.get(&t) {
+                    match new {
+                        None => {
+                            drop_list.push(el);
+                            *used.get_mut(&t).unwrap() += 1;
+                            changed = true;
+                            log.push(format!("BLOCK\t{t}\t"));
+                            continue;
+                        }
+                        Some(new) => {
+                            if !d.nodes[el].children.is_empty() {
+                                return Err(bad(format!(
+                                    "block with inline markup, use find/replace: {}",
+                                    take(&t, 80)
+                                )));
+                            }
+                            d.nodes[el].text = Some(new.clone());
+                            *used.get_mut(&t).unwrap() += 1;
+                            changed = true;
+                            log.push(format!("BLOCK\t{t}\t{new}"));
+                            continue;
+                        }
+                    }
+                }
+            }
+            let mut todo = candidates(&prep, &node_texts(&d, el, &tag));
+            while !todo.is_empty() {
+                let k = todo.remove(0);
+                let c = &finds[k];
+                for slot in [Slot::Text, Slot::Tail] {
+                    if slot == Slot::Text && SKIP.contains(&tag.as_str()) {
+                        continue;
+                    }
+                    let Some(v) = d.get(el, slot).filter(|v| !v.is_empty()) else {
+                        continue;
+                    };
+                    let needle = c.needle.as_deref().unwrap_or("");
+                    let (nv, n_) = if c.is_regex() {
+                        pyre::subn(c.rx.as_ref().unwrap(), &c.replace, v)
+                    } else if let Some(rx) = &c.rx {
+                        // a space in the find string matches any run of whitespace (source line breaks)
+                        if !v.contains(needle) {
+                            continue;
+                        }
+                        pyre::replace_with(rx, v, |_| c.replace.clone())
+                    } else if v.contains(needle) {
+                        (v.replace(needle, &c.replace), v.matches(needle).count())
+                    } else {
+                        continue;
+                    };
+                    if n_ > 0 {
+                        hits[k] += n_ as i64;
+                        d.set(el, slot, Some(nv));
+                        changed = true;
+                        // the new text may now hold what a later entry looks for: refresh the candidates
+                        todo = candidates(&prep, &node_texts(&d, el, &tag))
+                            .into_iter()
+                            .filter(|&j| j > k)
+                            .collect();
+                        log.push(format!("FIND\t{}\t{}", c.find, c.replace));
+                    }
+                }
+            }
+        }
+        for el in drop_list {
+            let parent = d.parent(el).unwrap();
+            if let Some(tail) = d.nodes[el].tail.clone()
+                && !pytext::strip(&tail).is_empty()
+            {
+                match d.previous(el) {
+                    Some(prev) => {
+                        d.nodes[prev].tail =
+                            Some(d.nodes[prev].tail.clone().unwrap_or_default() + &tail)
+                    }
+                    None => {
+                        d.nodes[parent].text =
+                            Some(d.nodes[parent].text.clone().unwrap_or_default() + &tail)
+                    }
+                }
+            }
+            d.remove(el);
+        }
+        // space insertions/deletions and line-break hyphens whose occurrence straddles inline markup
+        // ("of<i>Relaxation</i>", "dama<span>g</span> e", "tribu-</i> <i>nals")
+        for (k, c) in finds.iter().enumerate() {
+            if c.is_regex() {
+                continue;
+            }
+            let pos = space_insert(&c.find, &c.replace);
+            if pos.is_none()
+                && let Some((dpos, sep, n_sep)) = cut(&c.find, &c.replace)
+            {
+                let (pre, post) = (
+                    &c.find[..byte_at(&c.find, dpos)],
+                    &c.find[byte_at(&c.find, dpos + n_sep)..],
+                );
+                let rx = Regex::new(&format!("{}{sep}{}", pyre::escape(pre), pyre::escape(post)))?;
+                let seprx = Regex::new(&format!("^{sep}"))?;
+                for el in d.iter(root) {
+                    if !leaf_block(&d, el) {
+                        continue;
+                    }
+                    loop {
+                        let (segs, full) = segs_full(&d, el);
+                        let Some(m) = rx.find(&full)? else { break };
+                        let a0 = m.start() + pre.len();
+                        let a1 = a0 + seprx.find(&full[a0..])?.map_or(0, |s| s.end());
+                        let mut off = 0;
+                        for (o, a) in segs {
+                            let t = d.get(o, a).unwrap_or("").to_string();
+                            let (lo, hi) = (a0.max(off), a1.min(off + t.len()));
+                            if lo < hi {
+                                d.set(o, a, Some(format!("{}{}", &t[..lo - off], &t[hi - off..])));
+                            }
+                            off += t.len();
+                        }
+                        hits[k] += 1;
+                        changed = true;
+                        log.push(format!("FIND*\t{}\t{}", c.find, c.replace));
+                    }
+                }
+                continue;
+            }
+            let Some(pos) = pos else { continue };
+            let pos_b = byte_at(&c.find, pos);
+            for el in d.iter(root) {
+                if !leaf_block(&d, el) {
+                    continue;
+                }
+                let (mut segs, mut full) = segs_full(&d, el);
+                let mut start = 0;
+                while let Some(j) = full[start..].find(&c.find).map(|j| j + start) {
+                    let at = j + pos_b;
+                    let mut off = 0;
+                    for &(o, a) in &segs {
+                        let t = d.get(o, a).unwrap_or("").to_string();
+                        if off < at && at <= off + t.len() && at - off > 0 {
+                            d.set(o, a, Some(format!("{} {}", &t[..at - off], &t[at - off..])));
+                            break;
+                        }
+                        off += t.len();
+                    }
+                    hits[k] += 1;
+                    changed = true;
+                    log.push(format!("FIND*\t{}\t{}", c.find, c.replace));
+                    (segs, full) = segs_full(&d, el);
+                    start = j + c.find.len() + 1;
+                    if start > full.len() {
+                        break;
+                    }
+                }
+            }
+        }
+        for (k, c) in joins.iter().enumerate() {
+            let key = letters(str_of(c, "join"));
+            let sep = c.get("sep").and_then(Value::as_str).unwrap_or(" ");
+            for el in d.iter(root) {
+                if !leaf_block(&d, el) || !letters(&d.itertext(el)).starts_with(&key) {
+                    continue;
+                }
+                let mut prev = d.previous(el);
+                while let Some(p) = prev.filter(|&p| !d.is_element(p)) {
+                    prev = d.previous(p);
+                }
+                let Some(prev) = prev.filter(|&p| leaf_block(&d, p)) else {
+                    continue;
+                };
+                join_into(&mut d, prev, el, sep);
+                jhits[k] += 1;
+                changed = true;
+                log.push(format!("JOIN\t{}\t", str_of(c, "join")));
+            }
+        }
+        if changed {
+            *raw = d.to_bytes();
+        }
+    }
+    let mut problems: Vec<String> = pair_keys
+        .iter()
+        .filter(|k| used[*k] == 0)
+        .map(|k| format!("block not found: {}", take(k, 80)))
+        .collect();
+    for (c, h) in finds.iter().zip(&hits) {
+        if *h != c.count {
+            problems.push(format!(
+                "find {}: {h} hits, expected {}",
+                pyre::repr(&take(&c.find, 60)),
+                c.count
+            ));
+        }
+    }
+    for (c, h) in drops.iter().zip(&dhits) {
+        if *h != count_of(c) {
+            problems.push(format!(
+                "drop {}:{}: {h} hits, expected {}",
+                str_of(c, "drop"),
+                pyre::repr(str_of(c, "text")),
+                count_of(c)
+            ));
+        }
+    }
+    for (c, h) in retags.iter().zip(&rhits) {
+        if *h != count_of(c) {
+            problems.push(format!(
+                "retag {}: {h} hits, expected {}",
+                pyre::repr(str_of(c, "retag")),
+                count_of(c)
+            ));
+        }
+    }
+    for (c, h) in joins.iter().zip(&jhits) {
+        if *h != count_of(c) {
+            problems.push(format!(
+                "join {}: {h} hits, expected {}",
+                pyre::repr(&take(str_of(c, "join"), 60)),
+                count_of(c)
+            ));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(bad(problems.join("; ")));
+    }
+    write_epub(dst, &files)?;
+    Ok((log.len(), log))
+}

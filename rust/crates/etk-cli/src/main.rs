@@ -18,6 +18,14 @@ enum Cmd {
     XmlRoundtrip { epub: String },
     /// Print one member parsed and re-serialised
     XmlDump { epub: String, member: String },
+    /// Apply hand-made text corrections (JSON) to an EPUB, verifiably
+    Correct {
+        src: String,
+        dst: String,
+        corrections: String,
+        #[arg(long)]
+        log: Option<String>,
+    },
     /// Show word-level differences between two EPUBs
     Diff {
         a: String,
@@ -29,6 +37,26 @@ enum Cmd {
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().cmd {
+        Cmd::Correct {
+            src,
+            dst,
+            corrections,
+            log,
+        } => {
+            let c: serde_json::Value = serde_json::from_reader(std::fs::File::open(&corrections)?)?;
+            match etk_epub::correct::correct(&src, &dst, &c) {
+                Ok((n, lines)) => {
+                    if let Some(l) = log {
+                        std::fs::write(l, lines.join("\n") + "\n")?;
+                    }
+                    println!("{n} changes");
+                }
+                Err(e) => {
+                    println!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Cmd::SpineText { epub } => {
             for b in etk_epub::reader::spine_text(&epub).map_err(|e| anyhow::anyhow!("{e}"))? {
                 println!("{}", serde_json::json!([b.0, b.1, b.2]));

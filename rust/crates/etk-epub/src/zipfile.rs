@@ -1,6 +1,6 @@
 //! Minimal `zipfile.ZipFile` equivalent: names in central-directory order, members read whole.
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Write};
 use zip::ZipArchive;
 
 pub struct Zip {
@@ -51,4 +51,24 @@ pub fn decode_ignore(b: &[u8]) -> String {
         s.push_str(chunk.valid());
     }
     s
+}
+
+/// Write an EPUB as the Python version does: `mimetype` first and stored, every other member deflated, in order.
+pub fn write_epub(dst: &str, files: &[(String, Vec<u8>)]) -> zip::result::ZipResult<()> {
+    use zip::write::SimpleFileOptions;
+    let mut w = zip::ZipWriter::new(File::create(dst)?);
+    w.start_file(
+        "mimetype",
+        SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+    )?;
+    w.write_all(b"application/epub+zip")?;
+    let opt = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (n, b) in files {
+        if n != "mimetype" {
+            w.start_file(n.as_str(), opt)?;
+            w.write_all(b)?;
+        }
+    }
+    w.finish()?;
+    Ok(())
 }

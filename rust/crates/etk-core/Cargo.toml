@@ -6,3 +6,6 @@ version.workspace = true
 
 [dev-dependencies]
 regex = "1.13.2"
+
+[dependencies]
+fancy-regex = "0.21.0"
