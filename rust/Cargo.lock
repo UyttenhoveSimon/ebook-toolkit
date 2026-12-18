@@ -2504,6 +2504,7 @@ dependencies = [
  "hayro-cmap",
  "hayro-interpret",
  "mupdf",
+ "skrifa 0.50.0",
 ]
 
 [[package]]

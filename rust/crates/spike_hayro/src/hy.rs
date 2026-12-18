@@ -1,0 +1,1021 @@
+//! What `etk_pdf::mu` gives the converter, computed with hayro instead of MuPDF: text blocks grouped the way
+//! MuPDF's structured-text device does (`fz_add_stext_char_imp` in `source/fitz/stext-device.c`, with PyMuPDF's
+//! `get_text("dict")` span and bbox rules), path drawings (`page.get_drawings()`), image boxes
+//! (`page.get_image_info()`), the page rectangle and the outline (`doc.get_toc()`).
+//! Pages are read unrotated, as `etk_pdf::mu` does.
+use etk_pdf::mu::{Block, Line, Rect, Span};
+use hayro::hayro_interpret::font::{Glyph, GlyphRun};
+use hayro::hayro_interpret::{
+    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
+    InterpreterCache, InterpreterSettings, Paint, SoftMask, interpret_page,
+};
+use hayro::hayro_syntax::Pdf;
+use hayro::hayro_syntax::object::{Array, Dict, Name, ObjRef, Object};
+use hayro::hayro_syntax::page::{Page, Rotation};
+use hayro::kurbo::{Affine, BezPath, PathEl, Point, Vec2};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+const PARAGRAPH_DIST: f64 = 1.5;
+const SPACE_DIST: f64 = 0.15;
+const SPACE_MAX_DIST: f64 = 0.8;
+const BASE_MAX_DIST: f64 = 0.8;
+const FAKE_BOLD_MAX_DIST: f64 = 0.1;
+
+/// Font facts MuPDF keeps on `fz_font`
+#[derive(Debug)]
+struct FontInfo {
+    name: String,
+    italic: bool,
+    serif: bool,
+    mono: bool,
+    bold: bool,
+    asc: f64,
+    dsc: f64,
+}
+
+impl FontInfo {
+    fn plain() -> Rc<FontInfo> {
+        Rc::new(FontInfo {
+            name: String::new(),
+            italic: false,
+            serif: false,
+            mono: false,
+            bold: false,
+            asc: 0.8,
+            dsc: -0.2,
+        })
+    }
+}
+
+#[derive(Clone)]
+struct Ch {
+    c: u32,
+    origin: Point,
+    /// quad corners
+    ll: Point,
+    ul: Point,
+    lr: Point,
+    ur: Point,
+    size: f64,
+    font: Rc<FontInfo>,
+    argb: u32,
+    mode: u8,
+}
+
+struct HLine {
+    dir: Vec2,
+    chars: Vec<Ch>,
+}
+
+#[derive(Default)]
+struct HBlock {
+    lines: Vec<HLine>,
+}
+
+/// A path of `page.get_drawings()` with the keys the converter reads
+#[derive(Clone, Debug)]
+pub struct Draw {
+    pub kind: &'static str,
+    pub rect: Rect,
+    pub fill: Option<Vec<f32>>,
+    /// the transformed path, to merge a fill and the stroke of the same path (jm_append_merge)
+    pts: Vec<(f32, f32)>,
+}
+
+pub struct PageDev {
+    blocks: Vec<HBlock>,
+    pen: Point,
+    lag_pen: Point,
+    start: Point,
+    lastchar: u32,
+    maybe_bullet: bool,
+    new_obj: bool,
+    /// signature of the last filled run, to drop the stroke of a fill+stroke text run (MuPDF's `lasttext`)
+    last_run: Option<(usize, (i64, i64), u32)>,
+    fonts: HashMap<u128, Rc<FontInfo>>,
+    clip: Rect,
+    pub per_run_obj: bool,
+    /// marked-content stack: the ActualText still to place, for spans that carry one
+    actual: Vec<Option<Vec<u32>>>,
+    /// trm, font, colour and mode of the last character sent (MuPDF's `dev->last`)
+    last: Option<(Affine, Rc<FontInfo>, u32, u8)>,
+    pub draws: Vec<Draw>,
+    pub images: Vec<Rect>,
+}
+
+fn tvec(m: &Affine, x: f64, y: f64) -> Vec2 {
+    let [a, b, c, d, _, _] = m.as_coeffs();
+    Vec2::new(a * x + c * y, b * x + d * y)
+}
+
+fn bullet(c: u32) -> bool {
+    matches!(
+        c,
+        0x2a | 0xb7
+            | 0x2022
+            | 0x2023
+            | 0x2043
+            | 0x204c
+            | 0x204d
+            | 0x2219
+            | 0x25c9
+            | 0x25cb
+            | 0x25cf
+            | 0x25d8
+            | 0x25e6
+            | 0x2619
+            | 0x2765
+            | 0x2767
+            | 0x29be
+            | 0x29bf
+            | 0x25a0
+            | 0x25aa
+            | 0x25a1
+            | 0xf0b7
+    )
+}
+
+fn may_add_space(c: u32) -> bool {
+    c != 0x20 && (c < 0x700 || (0x2000..=0x20cf).contains(&c))
+}
+
+fn ascent_descent(data: &[u8]) -> Option<(f64, f64)> {
+    use skrifa::MetadataProvider;
+    let f = skrifa::FontRef::new(data).ok()?;
+    let m = f.metrics(
+        skrifa::instance::Size::unscaled(),
+        skrifa::instance::LocationRef::default(),
+    );
+    let upem = m.units_per_em as f64;
+    if upem <= 0.0 {
+        return None;
+    }
+    Some((m.ascent as f64 / upem, m.descent as f64 / upem))
+}
+
+fn rgba(p: &Paint<'_>) -> (u32, Option<Vec<f32>>) {
+    match p {
+        Paint::Color(c) => {
+            let [r, g, b, a] = c.to_rgba().to_rgba8();
+            let v = c.to_rgba().components();
+            (
+                (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32,
+                Some(v[..3].to_vec()),
+            )
+        }
+        Paint::Pattern(_) => (0xff000000, Some(vec![])),
+    }
+}
+
+impl PageDev {
+    fn font(&mut self, g: &Glyph<'_>) -> Rc<FontInfo> {
+        let Glyph::Outline(o) = g else {
+            return FontInfo::plain();
+        };
+        let Some(fd) = o.font_data() else {
+            return FontInfo::plain();
+        };
+        self.fonts
+            .entry(fd.cache_key)
+            .or_insert_with(|| {
+                let (asc, dsc) = ascent_descent(fd.data.as_ref().as_ref())
+                    .filter(|(a, d)| *a != 0.0 || *d != 0.0)
+                    .unwrap_or((0.8, -0.2));
+                let name = fd.postscript_name.clone().unwrap_or_default();
+                Rc::new(FontInfo {
+                    italic: fd.is_italic,
+                    serif: fd.is_serif,
+                    mono: fd.is_monospace,
+                    bold: fd.weight.is_some_and(|w| w >= 600),
+                    asc,
+                    dsc,
+                    name,
+                })
+            })
+            .clone()
+    }
+
+    fn push_char(&mut self, ch: Ch, new_line: bool, new_para: bool, dir: Vec2) {
+        if new_para || self.blocks.is_empty() {
+            self.blocks.push(HBlock::default());
+        }
+        let b = self.blocks.last_mut().unwrap();
+        if new_line || b.lines.is_empty() {
+            b.lines.push(HLine { dir, chars: vec![] });
+        }
+        b.lines.last_mut().unwrap().chars.push(ch);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn make_char(
+        trm: &Affine,
+        font: &Rc<FontInfo>,
+        size: f64,
+        c: u32,
+        p: Point,
+        q: Point,
+        argb: u32,
+        mode: u8,
+    ) -> Ch {
+        let a = tvec(trm, 0.0, font.asc);
+        let d = tvec(trm, 0.0, font.dsc);
+        Ch {
+            c,
+            origin: p,
+            ll: p + d,
+            ul: p + a,
+            lr: q + d,
+            ur: q + a,
+            size,
+            font: font.clone(),
+            argb,
+            mode,
+        }
+    }
+
+    fn was_fill(path: &BezPath, t: &Affine, sp: &hayro::hayro_interpret::StrokeProps) -> bool {
+        let els = path.elements();
+        let [a, b, c, d, _, _] = t.as_coeffs();
+        let scale = (a * a + b * b).sqrt().max((c * c + d * d).sqrt()) as f32;
+        let lw = if scale > 0.0 { 1.0 / scale } else { 0.001 };
+        els.len() == 2
+            && matches!((els[0], els[1]), (PathEl::MoveTo(p), PathEl::LineTo(q)) if p.x == q.x || p.y == q.y)
+            && sp.line_width == lw
+            && matches!(sp.line_join, hayro::kurbo::Join::Bevel)
+            && matches!(sp.line_cap, hayro::kurbo::Cap::Butt)
+            && sp.dash_array.is_empty()
+    }
+
+    /// flush_actualtext: a character without glyph at the pen, in the last font
+    fn flush_char(&mut self, c: u32) {
+        let Some((trm, font, argb, mode)) = self.last.clone() else {
+            return;
+        };
+        let [a, b, cc, d, _, _] = trm.as_coeffs();
+        let trm = Affine::new([a, b, cc, d, self.pen.x, self.pen.y]);
+        self.add_char(&font, c, false, trm, 0.0, argb, mode);
+    }
+
+    /// fz_add_stext_char_imp, left-to-right text, horizontal writing
+    #[allow(clippy::too_many_arguments)]
+    fn add_char(
+        &mut self,
+        font: &Rc<FontInfo>,
+        c: u32,
+        no_glyph: bool,
+        trm: Affine,
+        adv: f64,
+        argb: u32,
+        mode: u8,
+    ) {
+        let dir = tvec(&trm, 1.0, 0.0);
+        let len = dir.hypot();
+        let ndir = if len > 0.0 {
+            dir / len
+        } else {
+            Vec2::new(1.0, 0.0)
+        };
+        let [ta, tb, tc, td, te, tf] = trm.as_coeffs();
+        let size = (ta * td - tb * tc).abs().sqrt();
+        let p = Point::new(te, tf);
+        let q = p + dir * adv;
+        let cur_dir = self
+            .blocks
+            .last()
+            .and_then(|b| b.lines.last())
+            .map(|l| l.dir);
+        if no_glyph && cur_dir.is_some() {
+            let ch = Self::make_char(&trm, font, size, c, self.pen, self.pen, argb, mode);
+            self.push_char(ch, false, false, ndir);
+            self.lastchar = c;
+            return;
+        }
+        let (mut new_para, mut new_line, mut add_space) = (false, true, 0);
+        match cur_dir {
+            Some(ld) if ndir.dot(ld) >= 0.999 => {
+                let dist = (p - self.lag_pen).hypot() / size;
+                if dist < FAKE_BOLD_MAX_DIST && c == self.lastchar {
+                    return;
+                }
+                let delta = p - self.pen;
+                let spacing = ndir.dot(delta) / size;
+                let base_offset = (-ndir.y * delta.x + ndir.x * delta.y) / size;
+                if base_offset.abs() < BASE_MAX_DIST {
+                    if spacing.abs() < SPACE_DIST || (spacing < 0.0 && spacing > -SPACE_MAX_DIST) {
+                        new_line = false;
+                    } else if spacing > 0.0 && spacing < SPACE_MAX_DIST {
+                        if may_add_space(self.lastchar) {
+                            add_space = 1 + (spacing > SPACE_DIST * 2.0) as u8;
+                        }
+                        new_line = false;
+                    }
+                } else if base_offset.abs() <= PARAGRAPH_DIST {
+                    if self.new_obj && (p.x - self.start.x) > 0.5 && !self.maybe_bullet {
+                        new_para = true;
+                    }
+                } else {
+                    new_para = true;
+                }
+            }
+            _ => new_para = true,
+        }
+        if new_line {
+            self.start = p;
+            self.maybe_bullet = bullet(c);
+        }
+        let mut first = new_line;
+        if add_space > 0 {
+            let sp = Self::make_char(&trm, font, size, 0x20, self.pen, p, argb, mode);
+            self.push_char(sp, first, new_para, ndir);
+            first = false;
+            new_para = false;
+        }
+        let ch = Self::make_char(&trm, font, size, c, p, q, argb, mode);
+        self.push_char(ch, first, new_para, ndir);
+        self.lastchar = c;
+        self.lag_pen = p;
+        self.pen = q;
+        self.new_obj = false;
+    }
+}
+
+impl<'a> Device<'a> for PageDev {
+    fn draw_path(&mut self, path: &BezPath, props: DrawProps<'a>, mode: &DrawMode) {
+        let (kind, fill) = match mode {
+            DrawMode::Fill(_) => ("f", Some(rgba(&props.paint).1.unwrap_or_default())),
+            // hayro draws a zero-area fill as a one-pixel stroke of its bounding box diagonal (pdf.js issue 4260):
+            // MuPDF still reports the fill
+            DrawMode::Stroke(sp) if Self::was_fill(path, &props.transform, sp) => {
+                ("f", Some(rgba(&props.paint).1.unwrap_or_default()))
+            }
+            DrawMode::Stroke(_) => ("s", None),
+            DrawMode::FillAndStroke(..) => ("fs", Some(rgba(&props.paint).1.unwrap_or_default())),
+            DrawMode::Invisible => return,
+        };
+        let t = props.transform;
+        let (mut r, mut items, mut last, mut first): (Option<Rect>, usize, Point, Point) =
+            (None, 0, Point::ZERO, Point::ZERO);
+        let mut pts = vec![];
+        let inc = |r: &mut Option<Rect>, p: Point| {
+            let q = r.get_or_insert(Rect::new(p.x, p.y, p.x, p.y));
+            q.x0 = q.x0.min(p.x);
+            q.y0 = q.y0.min(p.y);
+            q.x1 = q.x1.max(p.x);
+            q.y1 = q.y1.max(p.y);
+        };
+        for el in path.elements() {
+            let ps: &[Point] = match el {
+                PathEl::MoveTo(p) | PathEl::LineTo(p) => std::slice::from_ref(p),
+                PathEl::QuadTo(..) | PathEl::CurveTo(..) | PathEl::ClosePath => &[],
+            };
+            for p in ps.iter().chain(
+                match el {
+                    PathEl::QuadTo(a, b) => vec![*a, *b],
+                    PathEl::CurveTo(a, b, c) => vec![*a, *b, *c],
+                    _ => vec![],
+                }
+                .iter(),
+            ) {
+                let q = t * *p;
+                pts.push((q.x as f32, q.y as f32));
+            }
+            match *el {
+                PathEl::MoveTo(p) => {
+                    last = t * p;
+                    if r.is_none() {
+                        inc(&mut r, last);
+                    }
+                    first = last;
+                }
+                PathEl::LineTo(p) => {
+                    last = t * p;
+                    inc(&mut r, last);
+                    items += 1;
+                }
+                PathEl::QuadTo(p1, p2) => {
+                    inc(&mut r, t * p1);
+                    last = t * p2;
+                    inc(&mut r, last);
+                    items += 1;
+                }
+                PathEl::CurveTo(p1, p2, p3) => {
+                    inc(&mut r, t * p1);
+                    inc(&mut r, t * p2);
+                    last = t * p3;
+                    inc(&mut r, last);
+                    items += 1;
+                }
+                PathEl::ClosePath => {
+                    if last != first {
+                        items += 1;
+                        last = first;
+                    }
+                }
+            }
+        }
+        if items == 0 {
+            return;
+        }
+        let rect = r.unwrap();
+        let rect = Rect::new(
+            rect.x0 as f32 as f64,
+            rect.y0 as f32 as f64,
+            rect.x1 as f32 as f64,
+            rect.y1 as f32 as f64,
+        );
+        // MuPDF paints shadings (`sh`, shading-pattern fills) with fill_shade: an image block, not a path
+        if kind != "s"
+            && let Paint::Pattern(pat) = &props.paint
+            && matches!(**pat, hayro::hayro_interpret::pattern::Pattern::Shading(_))
+        {
+            self.images.push(rect);
+            return;
+        }
+        if kind == "s"
+            && let Some(prev) = self.draws.last_mut()
+            && prev.kind == "f"
+            && prev.pts == pts
+        {
+            prev.kind = "fs";
+            return;
+        }
+        self.draws.push(Draw {
+            kind,
+            rect,
+            fill,
+            pts,
+        });
+    }
+    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_transparency_group(
+        &mut self,
+        _: f32,
+        _: Option<SoftMask<'a>>,
+        _: BlendMode,
+        _: bool,
+        _: bool,
+    ) {
+    }
+    fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, props: DrawProps<'a>, mode: &DrawMode) {
+        let glyphs = run.glyphs();
+        if glyphs.is_empty() {
+            return;
+        }
+        let o = props.transform * glyphs[0].transform();
+        let sig = (
+            glyphs.len(),
+            (
+                (o.translation().x * 100.0) as i64,
+                (o.translation().y * 100.0) as i64,
+            ),
+            glyphs[0].char_code(),
+        );
+        let m = match mode {
+            DrawMode::Fill(_) => 1,
+            DrawMode::Stroke(_) => 2,
+            DrawMode::FillAndStroke(..) => 1,
+            DrawMode::Invisible => 0,
+        };
+        if m == 2 && self.last_run == Some(sig) {
+            return;
+        }
+        self.last_run = if m == 1 { Some(sig) } else { None };
+        if self.per_run_obj {
+            self.new_obj = true;
+        }
+        let (argb, _) = rgba(&props.paint);
+        // the run as MuPDF's span items: one per Unicode character, extra characters of a glyph without advance
+        let mut items: Vec<(u32, Affine, Rc<FontInfo>, f64, bool)> = vec![];
+        for g in glyphs {
+            let trm = props.transform * g.transform() * Affine::scale(1000.0);
+            let font = self.font(g);
+            let adv = match &**g {
+                Glyph::Outline(o) => o.advance_width().unwrap_or(0.0) as f64 / 1000.0,
+                Glyph::Type3(t) => t.advance_width().unwrap_or(0.0) as f64 / 1000.0,
+            };
+            // TEXT_MEDIABOX_CLIP: drop glyphs entirely outside the page
+            let [_, _, _, _, e, f] = trm.as_coeffs();
+            let size = trm.determinant().abs().sqrt();
+            let c = &self.clip;
+            if e + size < c.x0 || e - size > c.x1 || f + size < c.y0 || f - size > c.y1 {
+                continue;
+            }
+            // TEXT_USE_CID_FOR_UNKNOWN_UNICODE
+            let s: Vec<u32> = match g.as_unicode() {
+                Some(hayro_cmap::BfString::Char(c)) => vec![c as u32],
+                Some(hayro_cmap::BfString::String(s)) => s.chars().map(|c| c as u32).collect(),
+                None => vec![g.char_code()],
+            };
+            for (i, c) in s.iter().enumerate() {
+                items.push((*c, trm, font.clone(), if i == 0 { adv } else { 0.0 }, i > 0));
+            }
+        }
+        let send = |dev: &mut Self, it: &(u32, Affine, Rc<FontInfo>, f64, bool), c: u32| {
+            dev.add_char(&it.2, c, it.4, it.1, it.3, argb, m);
+            dev.last = Some((it.1, it.2.clone(), argb, m));
+        };
+        let at = self.actual.iter().rposition(|a| a.is_some());
+        let Some(at) = at else {
+            for it in &items {
+                send(self, it, it.0);
+            }
+            return;
+        };
+        // do_extract_within_actualtext
+        let mut text = self.actual[at].take().unwrap();
+        if text.is_empty() {
+            self.actual[at] = Some(text);
+            return;
+        }
+        let n = items.len();
+        let mut start = 0;
+        while start < n && !text.is_empty() && items[start].0 == text[0] {
+            send(self, &items[start], items[start].0);
+            text.remove(0);
+            start += 1;
+        }
+        if start == n {
+            self.actual[at] = Some(text);
+            return;
+        }
+        let mut end = n;
+        let mut z = text.len();
+        while end > start && z > 0 && items[end - 1].0 == text[z - 1] {
+            end -= 1;
+            z -= 1;
+        }
+        let mut k = 0;
+        // as MuPDF: the i-th glyph takes the next actual-text character while i < z
+        for (i, it) in items.iter().enumerate().take(end).skip(start) {
+            if i < z && k < text.len() {
+                send(self, it, text[k]);
+                k += 1;
+            }
+        }
+        if end == n {
+            self.actual[at] = Some(text[k..].to_vec());
+            return;
+        }
+        // a matching postfix: send the rest of the actual text now, then the postfix
+        for &c in &text[k..z] {
+            self.flush_char(c);
+        }
+        for it in &items[end..] {
+            send(self, it, it.0);
+        }
+        self.actual[at] = Some(vec![]);
+    }
+    fn begin_marked_content(&mut self, _tag: &[u8], props: Option<&Dict<'_>>) {
+        let t = props
+            .and_then(|d| d.get::<hayro::hayro_syntax::object::String<'_>>(b"ActualText"))
+            .map(|s| {
+                text_string(s.as_bytes())
+                    .chars()
+                    .map(|c| c as u32)
+                    .collect()
+            });
+        self.actual.push(t);
+    }
+    fn end_marked_content(&mut self) {
+        // fz_stext_end_metatext: what is left of the actual text goes after the last character
+        if let Some(Some(rest)) = self.actual.pop()
+            && self.last.is_some()
+        {
+            for c in rest {
+                self.flush_char(c);
+            }
+            self.last = None;
+        }
+    }
+    fn draw_image(&mut self, img: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        // the transform maps image pixels, not the unit square
+        let t = props.transform;
+        let (w, h) = (img.width() as f64, img.height() as f64);
+        let pts = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].map(|(x, y)| t * Point::new(x, y));
+        let x0 = pts.iter().map(|p| p.x).fold(f64::MAX, f64::min);
+        let y0 = pts.iter().map(|p| p.y).fold(f64::MAX, f64::min);
+        let x1 = pts.iter().map(|p| p.x).fold(f64::MIN, f64::max);
+        let y1 = pts.iter().map(|p| p.y).fold(f64::MIN, f64::max);
+        self.images.push(Rect::new(
+            x0 as f32 as f64,
+            y0 as f32 as f64,
+            x1 as f32 as f64,
+            y1 as f32 as f64,
+        ));
+    }
+    fn pop_clip(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+}
+
+/// `fz_bound_page`: the crop box, rotated
+pub fn bound(page: &Page<'_>) -> Rect {
+    let (w, h) = page.render_dimensions();
+    Rect::new(0.0, 0.0, w as f64, h as f64)
+}
+
+/// `page.rotation`
+pub fn rotation(page: &Page<'_>) -> i32 {
+    match page.rotation() {
+        Rotation::None => 0,
+        Rotation::Horizontal => 90,
+        Rotation::Flipped => 180,
+        Rotation::FlippedHorizontal => 270,
+    }
+}
+
+/// Run the page unrotated through the device.
+pub fn run<'a>(page: &Page<'a>, cache: &InterpreterCache<'a>, per_run_obj: bool) -> PageDev {
+    let cb = page.intersected_crop_box();
+    let (w, h) = page.base_dimensions();
+    let t = Affine::new([1.0, 0.0, 0.0, -1.0, -cb.x0, cb.y0 + h as f64]);
+    let mut dev = PageDev {
+        blocks: vec![],
+        pen: Point::ZERO,
+        lag_pen: Point::ZERO,
+        start: Point::ZERO,
+        lastchar: 0,
+        maybe_bullet: false,
+        new_obj: true,
+        last_run: None,
+        fonts: HashMap::new(),
+        clip: Rect::new(0.0, 0.0, w as f64, h as f64),
+        per_run_obj,
+        actual: vec![],
+        last: None,
+        draws: vec![],
+        images: vec![],
+    };
+    let mut ctx = Context::new(
+        t,
+        hayro::kurbo::Rect::new(0.0, 0.0, w as f64, h as f64),
+        cache,
+        page.xref(),
+        InterpreterSettings::default(),
+    );
+    interpret_page(page, &mut ctx, &mut dev);
+    dev
+}
+
+fn fr(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
+    Rect::new(
+        x0 as f32 as f64,
+        y0 as f32 as f64,
+        x1 as f32 as f64,
+        y1 as f32 as f64,
+    )
+}
+
+fn quad_rect(c: &Ch) -> Rect {
+    let xs = [c.ll.x, c.ul.x, c.lr.x, c.ur.x];
+    let ys = [c.ll.y, c.ul.y, c.lr.y, c.ur.y];
+    fr(
+        xs.iter().copied().fold(f64::MAX, f64::min),
+        ys.iter().copied().fold(f64::MAX, f64::min),
+        xs.iter().copied().fold(f64::MIN, f64::max),
+        ys.iter().copied().fold(f64::MIN, f64::max),
+    )
+}
+
+fn union(a: Option<Rect>, b: Rect) -> Option<Rect> {
+    if b.is_empty() {
+        return a;
+    }
+    Some(match a {
+        None => b,
+        Some(a) => Rect::new(
+            a.x0.min(b.x0),
+            a.y0.min(b.y0),
+            a.x1.max(b.x1),
+            a.y1.max(b.y1),
+        ),
+    })
+}
+
+/// JM_char_bbox: PyMuPDF's char box, with ascender and descender scaled to span at least one em
+fn char_bbox(dir: Vec2, c: &Ch) -> Rect {
+    let (mut asc, mut dsc) = (c.font.asc, c.font.dsc);
+    if asc - dsc + f32::EPSILON as f64 >= 1.0 {
+        return quad_rect(c);
+    }
+    if asc < 1e-3 {
+        dsc = -0.1;
+        asc = 0.9;
+    }
+    let ad = asc - dsc;
+    let (asc, dsc) = (asc / ad * c.size, dsc / ad * c.size);
+    let w = (c.lr - c.ll).hypot().max((c.ur - c.ul).hypot());
+    let o = c.origin;
+    // axis-aligned case, the only one the converter cares about
+    let (x0, x1) = (o.x.min(o.x + dir.x * w), o.x.max(o.x + dir.x * w));
+    let (y0, y1) = if dir.x.abs() >= dir.y.abs() {
+        (o.y - asc, o.y - dsc)
+    } else {
+        (o.y.min(o.y + dir.y * w), o.y.max(o.y + dir.y * w))
+    };
+    fr(x0, y0, x1, y1)
+}
+
+/// `page.get_text("dict", flags=TEXTFLAGS_DICT & ~TEXT_PRESERVE_IMAGES, sort=True)["blocks"]`
+pub fn text_dict(dev: &PageDev, sort: bool) -> Vec<Block> {
+    let tp = dev.clip;
+    let ov = |a: &Rect, b: &Rect| !(a.x0 >= b.x1 || a.y0 >= b.y1 || a.x1 <= b.x0 || a.y1 <= b.y0);
+    let mut out = vec![];
+    for b in &dev.blocks {
+        let mut bb: Option<Rect> = None;
+        for l in &b.lines {
+            for c in &l.chars {
+                bb = union(bb, quad_rect(c));
+            }
+        }
+        let Some(bb) = bb else { continue };
+        let inter = Rect::new(
+            tp.x0.max(bb.x0),
+            tp.y0.max(bb.y0),
+            tp.x1.min(bb.x1),
+            tp.y1.min(bb.y1),
+        );
+        if inter.is_empty() {
+            continue;
+        }
+        let (mut lines, mut brect) = (vec![], None::<Rect>);
+        for l in &b.lines {
+            let mut lb: Option<Rect> = None;
+            for c in &l.chars {
+                lb = union(lb, quad_rect(c));
+            }
+            let Some(lb) = lb else { continue };
+            let inter = Rect::new(
+                tp.x0.max(lb.x0),
+                tp.y0.max(lb.y0),
+                tp.x1.min(lb.x1),
+                tp.y1.min(lb.y1),
+            );
+            if inter.is_empty() {
+                continue;
+            }
+            // JM_make_spanlist
+            let (mut spans, mut lrect) = (vec![], None::<Rect>);
+            type Style = (u32, u32, u8, String, u32);
+            let mut cur: Option<(Span, Rect, Style)> = None;
+            let first_y = l.chars[0].origin.y;
+            let dir = Vec2::new(l.dir.x as f32 as f64, l.dir.y as f32 as f64);
+            for c in &l.chars {
+                let r = char_bbox(dir, c);
+                if !ov(&tp, &r) {
+                    continue;
+                }
+                let mut flags = 0;
+                if dir.x == 1.0 && dir.y == 0.0 && c.origin.y < first_y - c.size * 0.1 {
+                    flags += 1;
+                }
+                let f = &c.font;
+                flags += f.italic as u32 * 2
+                    + f.serif as u32 * 4
+                    + f.mono as u32 * 8
+                    + f.bold as u32 * 16;
+                let style: Style = (
+                    (c.size as f32).to_bits(),
+                    flags,
+                    c.mode,
+                    f.name.clone(),
+                    c.argb,
+                );
+                if cur.as_ref().is_none_or(|(_, _, st)| *st != style) {
+                    if let Some((s, sr, _)) = cur.take() {
+                        lrect = union(lrect, sr);
+                        spans.push(s);
+                    }
+                    cur = Some((
+                        Span {
+                            text: String::new(),
+                            font: f.name.clone(),
+                            size: c.size as f32 as f64,
+                            flags,
+                        },
+                        r,
+                        style,
+                    ));
+                }
+                let (s, sr, _) = cur.as_mut().unwrap();
+                *sr = union(Some(*sr), r).unwrap_or(*sr);
+                s.text.push(match c.c {
+                    0xd800..=0xdfff => '\u{fffd}',
+                    x => char::from_u32(x).unwrap_or('\u{fffd}'),
+                });
+            }
+            if let Some((s, sr, _)) = cur
+                && !sr.is_empty()
+            {
+                spans.push(s);
+                lrect = union(lrect, sr);
+            }
+            let lrect = lrect.unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+            brect = union(brect, lrect);
+            lines.push(Line {
+                spans,
+                bbox: lrect,
+                dir: (dir.x, dir.y),
+                wmode: 0,
+            });
+        }
+        out.push(Block {
+            bbox: brect.unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0)),
+            lines,
+        });
+    }
+    if sort {
+        out.sort_by(|a, b| {
+            (a.bbox.y1, a.bbox.x0)
+                .partial_cmp(&(b.bbox.y1, b.bbox.x0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------- outline
+
+const PDFDOC: [u16; 32] = [
+    0x2022, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x0192, 0x2044, 0x2039, 0x203a, 0x2212, 0x2030,
+    0x201e, 0x201c, 0x201d, 0x2018, 0x2019, 0x201a, 0x2122, 0xfb01, 0xfb02, 0x0141, 0x0152, 0x0160,
+    0x0178, 0x017d, 0x0131, 0x0142, 0x0153, 0x0161, 0x017e, 0xfffd,
+];
+const PDFDOC_18: [u16; 8] = [
+    0x02d8, 0x02c7, 0x02c6, 0x02d9, 0x02dd, 0x02db, 0x02da, 0x02dc,
+];
+
+/// PDF text string: UTF-16BE or UTF-8 with a byte order mark, else PDFDocEncoding
+pub fn text_string(b: &[u8]) -> String {
+    if b.len() >= 2 && b[0] == 0xfe && b[1] == 0xff {
+        let u: Vec<u16> = b[2..]
+            .chunks(2)
+            .filter(|c| c.len() == 2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&u);
+    }
+    if b.len() >= 3 && b[..3] == [0xef, 0xbb, 0xbf] {
+        return String::from_utf8_lossy(&b[3..]).into_owned();
+    }
+    b.iter()
+        .map(|&x| {
+            let u = match x {
+                0x18..=0x1f => PDFDOC_18[(x - 0x18) as usize] as u32,
+                0x80..=0x9f => PDFDOC[(x - 0x80) as usize] as u32,
+                0xa0 => 0x20ac,
+                _ => x as u32,
+            };
+            char::from_u32(u).unwrap_or('\u{fffd}')
+        })
+        .collect()
+}
+
+fn name_tree_lookup<'a>(node: &Dict<'a>, key: &[u8], depth: usize) -> Option<Object<'a>> {
+    if depth > 32 {
+        return None;
+    }
+    if let Some(names) = node.get::<Array<'a>>(b"Names") {
+        let mut it = names.iter::<Object<'a>>();
+        while let (Some(k), Some(v)) = (it.next(), it.next()) {
+            if let Object::String(s) = &k
+                && s.as_bytes() == key
+            {
+                return Some(v);
+            }
+        }
+    }
+    if let Some(kids) = node.get::<Array<'a>>(b"Kids") {
+        for kid in kids.iter::<Dict<'a>>() {
+            if let Some(lim) = kid.get::<Array<'a>>(b"Limits") {
+                let l: Vec<Vec<u8>> = lim
+                    .iter::<hayro::hayro_syntax::object::String<'a>>()
+                    .map(|s| s.as_bytes().to_vec())
+                    .collect();
+                if l.len() == 2 && (key < l[0].as_slice() || key > l[1].as_slice()) {
+                    continue;
+                }
+            }
+            if let Some(v) = name_tree_lookup(&kid, key, depth + 1) {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+/// `doc.get_toc()`: [level, title, 1-based page (-1 when external or missing)]
+pub fn toc(pdf: &Pdf) -> Vec<(i32, String, i64)> {
+    let xref = pdf.xref();
+    let Some(root) = xref.get::<Dict<'_>>(xref.root_id()) else {
+        return vec![];
+    };
+    let pages: HashMap<ObjRef, usize> = pdf
+        .pages()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| p.raw().obj_id().map(|id| (ObjRef::from(id), i)))
+        .collect();
+    let dests_dict = root.get::<Dict<'_>>(b"Dests");
+    let names_tree = root
+        .get::<Dict<'_>>(b"Names")
+        .and_then(|n| n.get::<Dict<'_>>(b"Dests"));
+    let resolve_named = |key: &[u8]| -> Option<Object<'_>> {
+        if let Some(d) = &dests_dict
+            && let Some(v) = d.get::<Object<'_>>(key)
+        {
+            return Some(v);
+        }
+        names_tree
+            .as_ref()
+            .and_then(|t| name_tree_lookup(t, key, 0))
+    };
+    // (resolved page index, internal)
+    let dest_page = |o: Object<'_>| -> (Option<usize>, bool) {
+        let mut o = o;
+        for _ in 0..4 {
+            match o {
+                Object::Array(a) => {
+                    let first = a.raw_iter().next();
+                    let r = first.and_then(|f| match f {
+                        hayro::hayro_syntax::object::MaybeRef::Ref(r) => pages.get(&r).copied(),
+                        hayro::hayro_syntax::object::MaybeRef::NotRef(Object::Number(n)) => {
+                            Some(n.as_f64() as usize)
+                        }
+                        _ => None,
+                    });
+                    // MuPDF sends a destination whose page it cannot find to the first page
+                    return (Some(r.unwrap_or(0)), true);
+                }
+                Object::Dict(d) => match d.get::<Array<'_>>(b"D") {
+                    Some(a) => o = Object::Array(a),
+                    None => return (None, true),
+                },
+                Object::Name(n) => match resolve_named(n.as_ref()) {
+                    Some(v) => o = v,
+                    None => return (None, true),
+                },
+                Object::String(s) => match resolve_named(s.as_bytes()) {
+                    Some(v) => o = v,
+                    None => return (None, true),
+                },
+                _ => return (None, true),
+            }
+        }
+        (None, true)
+    };
+    let mut out = vec![];
+    let mut seen = std::collections::HashSet::new();
+    fn walk<'a>(
+        item: Option<Dict<'a>>,
+        lvl: i32,
+        out: &mut Vec<(i32, String, i64)>,
+        seen: &mut std::collections::HashSet<Vec<u8>>,
+        dest_page: &dyn Fn(Object<'a>) -> (Option<usize>, bool),
+    ) {
+        let mut cur = item;
+        while let Some(d) = cur {
+            if !seen.insert(d.data().to_vec()) {
+                break;
+            }
+            let title = d
+                .get::<hayro::hayro_syntax::object::String<'a>>(b"Title")
+                .map(|s| text_string(s.as_bytes()))
+                .unwrap_or_default();
+            let title = if title.is_empty() {
+                " ".to_string()
+            } else {
+                title
+            };
+            let page = if let Some(dest) = d.get::<Object<'a>>(b"Dest") {
+                match dest_page(dest) {
+                    (Some(p), _) => p as i64 + 1,
+                    (None, _) => 0,
+                }
+            } else if let Some(a) = d.get::<Dict<'a>>(b"A") {
+                match a.get::<Name<'a>>(b"S").as_ref().map(|n| n.as_str()) {
+                    Some("GoTo") => match a.get::<Object<'a>>(b"D").map(dest_page) {
+                        Some((Some(p), _)) => p as i64 + 1,
+                        _ => 0,
+                    },
+                    _ => -1,
+                }
+            } else {
+                -1
+            };
+            out.push((lvl, title, page));
+            walk(d.get::<Dict<'a>>(b"First"), lvl + 1, out, seen, dest_page);
+            cur = d.get::<Dict<'a>>(b"Next");
+        }
+    }
+    if let Some(o) = root.get::<Dict<'_>>(b"Outlines") {
+        walk(
+            o.get::<Dict<'_>>(b"First"),
+            1,
+            &mut out,
+            &mut seen,
+            &dest_page,
+        );
+    }
+    out
+}
