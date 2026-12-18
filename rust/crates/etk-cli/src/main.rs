@@ -38,6 +38,9 @@ enum Cmd {
         lang: String,
         #[arg(long)]
         log: Option<String>,
+        /// print the fixes by kind as a JSON object
+        #[arg(long)]
+        json: bool,
     },
     /// Minimal structural EPUB repair
     Fix { src: String, dst: String },
@@ -101,7 +104,17 @@ enum Cmd {
         render: bool,
     },
     /// Page-by-page check of a PDF -> EPUB conversion
-    Verify { pdf: String, epub: String },
+    Verify {
+        pdf: String,
+        epub: String,
+        /// print the full result as JSON instead of the report
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write a copy of PDF with two-page spreads split into single pages to OUT; prints true, or false when the
+    /// PDF is not a spread book (nothing written)
+    #[command(hide = true)]
+    SplitSpreads { pdf: String, out: String },
     /// Rebuild + EPUBCheck + word-by-word proof that nothing was lost
     Check {
         src: String,
@@ -271,9 +284,35 @@ fn main() -> anyhow::Result<()> {
             })
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         }
-        Cmd::Verify { pdf, epub } => {
+        Cmd::Verify { pdf, epub, json } => {
             let r = etk_pdf::verify::verify(&pdf, &epub).map_err(|e| anyhow::anyhow!("{e}"))?;
-            println!("{}", etk_pdf::verify::format_report(&r));
+            if json {
+                use serde_json::json;
+                let v = json!({
+                    "pages_checked": r.pages_checked,
+                    "below97": r.below97.iter().map(|(p, c, t)| json!([p, c, t])).collect::<Vec<_>>(),
+                    "dropped_prose": r.dropped_prose.iter().map(|(p, t)| json!([p, t])).collect::<Vec<_>>(),
+                    "leaked_heads": r.leaked_heads,
+                    "xml_errors": r.xml_errors.iter().map(|(n, e)| json!([n, e])).collect::<Vec<_>>(),
+                    "ctrl_chars": r.ctrl_chars,
+                    "raw_pdf_words": r.raw_pdf_words,
+                    "epub_words": r.epub_words,
+                    "dropped_furniture": r.dropped_furniture.iter().map(|(k, c)| json!([k, c])).collect::<Vec<_>>(),
+                });
+                println!("{}", etk_core::pyjson::dumps(&v, false, None));
+            } else {
+                println!("{}", etk_pdf::verify::format_report(&r));
+            }
+        }
+        Cmd::SplitSpreads { pdf, out } => {
+            match etk_pdf::convert::split_spreads(&pdf).map_err(|e| anyhow::anyhow!("{e}"))? {
+                Some((path, _)) => {
+                    std::fs::copy(&path, &out)?;
+                    std::fs::remove_file(&path)?;
+                    println!("true");
+                }
+                None => println!("false"),
+            }
         }
         Cmd::Check {
             src,
@@ -390,11 +429,23 @@ fn main() -> anyhow::Result<()> {
             dict,
             lang,
             log,
+            json,
         } => {
             let dir =
                 dict.unwrap_or_else(|| etk_core::dicts::dict_dir().to_string_lossy().into_owned());
             let fixes = etk_epub::polish::polish(&src, &dst, &dir, &lang, log.as_deref())
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
+            if json {
+                let m: serde_json::Map<String, serde_json::Value> = fixes
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), serde_json::json!(v)))
+                    .collect();
+                println!(
+                    "{}",
+                    etk_core::pyjson::dumps(&serde_json::Value::Object(m), false, None)
+                );
+                return Ok(());
+            }
             let s: Vec<String> = fixes.iter().map(|(k, v)| format!("{k}={v}")).collect();
             println!(
                 "{}",
