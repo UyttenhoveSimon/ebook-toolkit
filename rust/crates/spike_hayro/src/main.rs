@@ -7,8 +7,8 @@
 //!   MuPDF groups lines into blocks); lines identical: 92.0%; bold/italic/mono agree on 97.6%;
 //!   size within 0.08 pt, line boxes within 0.8 pt;
 //! - text 2.7x faster than MuPDF, rendering 2.4x faster, renders differ by 3/255 per channel on average;
-//! - failures: one book's spaces come out as U+0E00, 857 glyphs without Unicode (MuPDF has heuristics),
-//!   one book's font flags never match.
+//! - gaps: 857 glyphs without Unicode and no font flags for Type 1 fonts (upstream fixes), line order
+//!   (needs MuPDF-style block grouping). Details and plan: docs/hayro.md.
 use hayro::hayro_interpret::font::GlyphRun;
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
@@ -101,7 +101,19 @@ impl<'a> Device<'a> for TextDev {
             let s = match g.as_unicode() {
                 Some(hayro_cmap::BfString::Char(c)) => c.to_string(),
                 Some(hayro_cmap::BfString::String(s)) => s,
-                None => "\u{fffd}".into(),
+                None => {
+                    if std::env::var("FFFD").is_ok() {
+                        let name = match &**g {
+                            hayro::hayro_interpret::font::Glyph::Outline(o) => o
+                                .font_data()
+                                .and_then(|f| f.postscript_name)
+                                .unwrap_or_else(|| "?".into()),
+                            _ => "Type3".into(),
+                        };
+                        eprintln!("FFFD {name} code={}", g.char_code());
+                    }
+                    "\u{fffd}".into()
+                }
             };
             let origin = Point::new(e, f);
             let w = adv / 1000.0 * size;
