@@ -219,6 +219,12 @@ fn family(font: &str) -> String {
 pub fn page_lines(page: &Page) -> Res<Vec<PLine>> {
     let rect = mu::bound(page);
     let blocks = mu::text_dict(page, TEXTFLAGS_DICT & !TEXT_PRESERVE_IMAGES, true)?;
+    Ok(lines_from_blocks(blocks, rect))
+}
+
+/// The text lines of a page from its text blocks (`page.get_text("dict", sort=True)` order), whatever engine
+/// extracted them; `rect` is the page rectangle.
+pub fn lines_from_blocks(blocks: Vec<mu::Block>, rect: Rect) -> Vec<PLine> {
     let mut out = vec![];
     for (bi, b) in blocks.into_iter().enumerate() {
         for mut ln in b.lines {
@@ -348,7 +354,7 @@ pub fn page_lines(page: &Page) -> Res<Vec<PLine>> {
         }
         rest.retain(|l| !l.text.is_empty() && !found(&ONLY_NUMS, &l.text));
     }
-    Ok(order_columns(rest, rect))
+    order_columns(rest, rect)
 }
 
 /// Column order per horizontal band: a magazine page often has a full-width top band above its columns.
