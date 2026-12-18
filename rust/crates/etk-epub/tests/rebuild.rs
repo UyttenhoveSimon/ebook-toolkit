@@ -1,4 +1,5 @@
-//! Port of tests/test_rebuild_edge.py. The EPUBs come from rust/tools/make_rebuild_fixtures.py.
+//! Edge cases of rebuild, ported from the 1.x Python test suite. The fixture EPUBs and expected outputs were
+//! generated with ebook-toolkit 1.1 (Python) and are frozen.
 mod common;
 use common::{member, text};
 use etk_epub::{check::words, rebuild::rebuild, rebuild::valid_selector, xml, zipfile::Zip};

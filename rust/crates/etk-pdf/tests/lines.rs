@@ -1,5 +1,4 @@
-//! page_lines / split_spreads goldens captured from the Python test suite (tools/make_pdf_fixtures.py) and the
-//! unit tests of tests/test_pdf.py and tests/test_pdf_features.py.
+//! page_lines / split_spreads goldens captured from ebook-toolkit 1.1 (Python) and its PDF unit tests, now frozen.
 use etk_pdf::builder::{Builder, headlike};
 use etk_pdf::extract::{
     PLine, merge_baseline, merge_dropcaps, new_id, norm_key, order_columns, page_lines,

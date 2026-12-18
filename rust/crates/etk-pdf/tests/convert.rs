@@ -1,5 +1,5 @@
-//! Golden test: every convert() call of the Python PDF test suite (tests/fixtures, made by
-//! tools/make_pdf_fixtures.py) must give the same stats and the same EPUB members as Python.
+//! Golden test: every convert() call of the 1.x Python PDF test suite must give the same stats and the same
+//! EPUB members as ebook-toolkit 1.1 did (fixtures generated with it, now frozen).
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
