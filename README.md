@@ -4,11 +4,11 @@
 
 **Turn PDFs into clean, reflowable EPUBs, and make an entire e-book library *provably* perfect.**
 
+[![Rust](https://github.com/UyttenhoveSimon/ebook-toolkit/actions/workflows/rust.yml/badge.svg)](https://github.com/UyttenhoveSimon/ebook-toolkit/actions/workflows/rust.yml)
 [![CI](https://github.com/UyttenhoveSimon/ebook-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/UyttenhoveSimon/ebook-toolkit/actions/workflows/ci.yml)
-![Python 3.15](https://img.shields.io/badge/python-3.15-blue)
-![Coverage](https://img.shields.io/badge/coverage-%E2%89%A595%25-brightgreen)
 ![EPUBCheck](https://img.shields.io/badge/EPUBCheck-0%20errors%20%C2%B7%200%20warnings-brightgreen)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/source-MIT-green)](LICENSE)
+![Binaries: AGPL-3.0](https://img.shields.io/badge/binaries-AGPL--3.0-blue)
 
 </div>
 
@@ -38,23 +38,28 @@ with zero validation messages and unchanged text.
 
 ## ⚡ Speed
 
-Text extraction skips image payloads, which is 17× faster than a default `get_text("dict")`. Page
-renders are cached. Page extraction and figure rendering run in parallel across processes.
-All the heavy lifting happens in native code: MuPDF (C), lxml (libxml2) and Pillow.
+Since 2.0 the toolkit is a single native binary written in Rust, with MuPDF linked in. It produces
+the same files as the 1.x Python version, byte for byte (checked on 100 PDFs and 862 EPUBs; see
+[Python version](#-python-version)), and needs no Python.
 
-| Book | Before | Now |
+| PDF → EPUB | 1.x (Python) | 2.0 (Rust) |
 |---|---:|---:|
-| 279-page OCR'd book | 28 s | **3.7 s** |
-| 369-page text book | 8 s | **2.3 s** |
-| 595-page OCR'd book, 330 figures | 209 s | **47 s** |
+| 122-page novel | 0.83 s | **0.24 s** |
+| 223-page text book | 2.2 s | **0.80 s** |
+| 250-page book with charts | 3.7 s | **2.1 s** |
 
-Set the number of worker processes with `EBOOK_TOOLKIT_JOBS` (default: CPU count, up to 8; `1` disables parallelism).
+Page extraction and figure rendering run in parallel; set the number of threads with
+`EBOOK_TOOLKIT_JOBS` (default: CPU count, up to 8; `1` disables parallelism).
 
 ## 🚀 Quick start
 
+Download the binary for your platform from the
+[latest release](https://github.com/UyttenhoveSimon/ebook-toolkit/releases/latest) (macOS arm64, Linux x86_64),
+or build it (Rust 1.88+ and a C compiler; MuPDF is compiled in):
+
 ```sh
 git clone https://github.com/UyttenhoveSimon/ebook-toolkit && cd ebook-toolkit
-uv venv --python 3.15 && uv pip install -e .            # or: python3.15 -m pip install -e .
+cargo install --path rust/crates/etk-cli                 # installs `ebook-toolkit`
 scripts/get_dicts.sh                                    # word lists (OCR fixes + QA)
 brew install epubcheck ocrmypdf tesseract djvulibre     # validation, OCR, DjVu input
 
@@ -115,7 +120,14 @@ PDF ──convert──► EPUB ──verify──► every source line found?  
 ## 🗂️ Project layout
 
 ```
-src/ebook_toolkit/
+rust/crates/
+├── etk-core/  Python-compatible text classes and regexes · difflib · json · dictionaries
+├── etk-epub/  xml tree · reader · rebuild · repair · polish · correct · fix · check · analyze
+├── etk-pdf/   MuPDF layer · extract · layout · ocrfix · builder · writer · convert · verify · preview
+└── etk-cli/   the `ebook-toolkit` binary · calibre · batch · fetch · epubcheck
+rust/tools/    oracle scripts comparing every command with the Python version
+
+src/ebook_toolkit/   the 1.x Python version
 ├── pdf/       extract · layout · ocrfix · builder · writer · converter
 ├── epub/      reader · rebuild · repair · polish · correct · fix · check
 ├── qa/        verify · analyze · epubcheck
@@ -126,10 +138,25 @@ src/ebook_toolkit/
 ## 👩‍💻 Development
 
 ```sh
-uv pip install -e '.[dev]'
-pytest --cov                 # synthetic PDFs/EPUBs cover every layout feature and edge case
-ruff check src tests
+cd rust
+cargo test --release         # golden files produced by the Python version
+cargo clippy --all-targets -- -D warnings
 ```
+
+## 🐍 Python version
+
+The 1.x Python package in `src/` is kept as the reference the Rust port is tested against
+(`rust/tools/compare_*.py`); it gets no new features. Comparisons that involve PDFs need PyMuPDF
+1.27.2, the MuPDF version the Rust binary links.
+
+```sh
+uv venv --python 3.15 && uv pip install -e '.[dev]'
+pytest --cov && ruff check src tests
+```
+
+Differences on purpose: 2.0 keeps entities in attribute values (1.x dropped them, as libxml2 does),
+and adds no Content-Type `<meta>` and no `id` copied from `name` to XHTML 1.0 files. The random
+paragraphs in `analyze` reports use a fixed seed.
 
 ## ❓ FAQ
 
@@ -145,5 +172,13 @@ the book so you can find a better source.
 
 ## 📄 License
 
-MIT, see [LICENSE](LICENSE). Word lists fetched by `scripts/get_dicts.sh` come from
+The source code is MIT, see [LICENSE](LICENSE).
+
+The release binaries link [MuPDF](https://mupdf.com) (© Artifex Software), which is licensed under the
+GNU AGPL 3.0, so **the binaries as a whole are distributed under the AGPL 3.0** (the full text ships in
+the archive as `COPYING`). In practice: you may use, share and modify them freely, but if you distribute
+a modified binary, or offer it as a network service, you must make its complete source available under
+the AGPL. The 1.x Python version has the same terms through PyMuPDF.
+
+Word lists fetched by `scripts/get_dicts.sh` come from
 [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (CC BY-SA 4.0) and are not redistributed.
