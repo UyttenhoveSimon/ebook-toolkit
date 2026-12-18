@@ -141,8 +141,9 @@ cargo clippy --all-targets -- -D warnings
 
 Up to 1.1 the toolkit was a Python package (PyMuPDF, lxml, Pillow). 2.0 is a port to Rust that was
 checked command by command against it, byte for byte, on 100 PDFs and 862 EPUBs; the Python code was
-then removed. To use it, install the [`v1.1.0` tag](https://github.com/UyttenhoveSimon/ebook-toolkit/tree/v1.1.0)
-(`pip install git+https://github.com/UyttenhoveSimon/ebook-toolkit@v1.1.0`).
+then removed. To use it, install its last commit
+(`pip install git+https://github.com/UyttenhoveSimon/ebook-toolkit@0a6dc33`), which has the fixes made after
+the `v1.1.0` release.
 
 Differences on purpose: 2.0 keeps entities in attribute values (1.x dropped them, as libxml2 does),
 and adds no Content-Type `<meta>` and no `id` copied from `name` to XHTML 1.0 files. The random
