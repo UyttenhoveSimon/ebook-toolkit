@@ -3,6 +3,11 @@ name: Release binaries
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach binaries to
+        required: true
 
 permissions:
   contents: write
@@ -12,13 +17,17 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -29,7 +38,7 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          name="ebook-toolkit-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          name="ebook-toolkit-${TAG}-${{ matrix.target }}"
           mkdir "$name"
           cp rust/target/release/ebook-toolkit README.md LICENSE "$name/"
           # MuPDF is AGPL-3.0: the binary as a whole is distributed under its terms
@@ -39,4 +48,4 @@ jobs:
       - name: Upload
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" ebook-toolkit-*.tar.gz ebook-toolkit-*.tar.gz.sha256 --clobber
+        run: gh release upload "$TAG" ebook-toolkit-*.tar.gz ebook-toolkit-*.tar.gz.sha256 --clobber
