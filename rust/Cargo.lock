@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "etk-cli"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -720,7 +720,7 @@ dependencies = [
 
 [[package]]
 name = "etk-core"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "fancy-regex",
  "percent-encoding",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "etk-epub"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "encoding_rs",
  "etk-core",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "etk-pdf"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "etk-core",
  "etk-epub",
@@ -2178,14 +2178,14 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "spike"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "mupdf",
 ]
 
 [[package]]
 name = "spike_oxide"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "pdf_oxide",
 ]

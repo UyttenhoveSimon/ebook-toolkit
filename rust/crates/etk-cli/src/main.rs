@@ -1,4 +1,4 @@
-//! ebook-toolkit command line (Rust port, in progress).
+//! ebook-toolkit command line.
 use clap::{Parser, Subcommand};
 
 mod library;
