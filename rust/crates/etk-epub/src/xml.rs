@@ -72,9 +72,6 @@ const XHTML_BOOL: &[&str] = &[
     "checked", "compact", "declare", "defer", "disabled", "ismap", "multiple", "nohref",
     "noresize", "noshade", "nowrap", "readonly", "selected",
 ];
-const XHTML_NAME_ID: &[&str] = &[
-    "a", "p", "div", "img", "map", "applet", "form", "frame", "iframe",
-];
 
 /// `xmlIsXHTML(systemID, publicID)`
 fn is_xhtml_doctype(public: Option<&str>, system: Option<&str>) -> bool {
@@ -430,19 +427,8 @@ impl Doc {
         let local = self.localname(id);
         let prefixed = name.contains(':');
         let html_ns = uri.is_none() || uri == Some(XHTML_NS);
-        // a <head> directly under <html> gets a Content-Type <meta> unless it has one
-        let parent_is_html = n
-            .parent
-            .is_some_and(|p| self.is_element(p) && self.localname(p) == "html");
-        let addmeta = local == "head"
-            && html_ns
-            && parent_is_html
-            && !n.children.iter().any(|&c| {
-                self.is_element(c)
-                    && self.localname(c) == "meta"
-                    && matches!(&self.nodes[c].kind, Kind::Element { attrs, .. }
-                        if attrs.iter().any(|(k, v)| k == "http-equiv" && v.eq_ignore_ascii_case("Content-Type")))
-            });
+        // Not kept from libxml2: the Content-Type <meta> it adds to <head> (pointless in an EPUB) and the `id`
+        // it copies from `name` on a/p/div/img/… (can duplicate an existing id, an EPUBCheck error).
         s.push('<');
         s.push_str(name);
         for (k, v) in ns {
@@ -451,11 +437,9 @@ impl Doc {
         if local == "html" && uri.is_none() && ns.is_empty() {
             s.push_str(" xmlns=\"http://www.w3.org/1999/xhtml\"");
         }
-        let (mut lang, mut xml_lang, mut nm, mut has_id) = (None, None, None, false);
+        let (mut lang, mut xml_lang) = (None, None);
         for (k, v) in attrs {
             match k.as_str() {
-                "id" => has_id = true,
-                "name" => nm = Some(v),
                 "lang" => lang = Some(v),
                 "xml:lang" => xml_lang = Some(v),
                 _ => {}
@@ -466,26 +450,16 @@ impl Doc {
                 write_attr(k, v, s);
             }
         }
-        if let (Some(v), false) = (nm, has_id)
-            && XHTML_NAME_ID.contains(&local)
-        {
-            write_attr("id", v, s);
-        }
         match (lang, xml_lang) {
             (Some(v), None) => write_attr("xml:lang", v, s),
             (None, Some(v)) => write_attr("lang", v, s),
             _ => {}
         }
-        const META: &str =
-            "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\" />";
         if n.text.is_none() && n.children.is_empty() {
-            if !prefixed && html_ns && XHTML_VOID.contains(&local) && !addmeta {
+            if !prefixed && html_ns && XHTML_VOID.contains(&local) {
                 s.push_str(" />");
             } else {
                 s.push('>');
-                if addmeta {
-                    s.push_str(META);
-                }
                 s.push_str("</");
                 s.push_str(name);
                 s.push('>');
@@ -493,9 +467,6 @@ impl Doc {
             return;
         }
         s.push('>');
-        if addmeta {
-            s.push_str(META);
-        }
         if let Some(t) = &n.text {
             escape_text(t, s);
         }
@@ -680,12 +651,17 @@ impl<'a> P<'a> {
             match c {
                 c if c == q => break,
                 '<' => return err("< in attribute"),
-                '&' => {
-                    // an entity libxml2 cannot resolve (resolve_entities=False) disappears from the value
-                    if let Ok(c) = self.reference()? {
-                        v.push(c)
+                '&' => match self.reference()? {
+                    Ok(c) => v.push(c),
+                    // libxml2 (resolve_entities=False) silently drops an entity it cannot resolve, losing
+                    // text; the XHTML 1.0 DTD declares the HTML entities, so resolve those instead
+                    Err(n) => {
+                        let r = crate::reader::unescape(&format!("&{n};"));
+                        if r != format!("&{n};") {
+                            v.push_str(&r);
+                        }
                     }
-                }
+                },
                 '\t' | '\n' | '\r' => v.push(' '),
                 c => v.push(c),
             }
@@ -1009,13 +985,14 @@ mod tests {
                 .1
                 .to_string()
         };
-        // expected outputs produced by lxml 6.2.1 / libxml2 2.14.6
+        // expected outputs produced by lxml 6.2.1 / libxml2 2.14.6, minus the Content-Type <meta> and the id copied
+        // from name, deliberately not replicated
         assert_eq!(
             rt2(&format!(
                 "<html {x}><head><title>t</title></head><body><p/><br/><img src=\"x\"/><hr></hr><div></div></body></html>"
             )),
             format!(
-                "<html {x}><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\" /><title>t</title></head><body><p></p><br /><img src=\"x\" /><hr /><div></div></body></html>"
+                "<html {x}><head><title>t</title></head><body><p></p><br /><img src=\"x\" /><hr /><div></div></body></html>"
             )
         );
         assert_eq!(
@@ -1031,7 +1008,7 @@ mod tests {
                 "<html {x} xml:lang=\"fr\"><body lang=\"en\"><a name=\"n\">x</a><p name=\"q\" id=\"z\">y</p><span name=\"s\">z</span><input checked=\"\" disabled=\"disabled\"/></body></html>"
             )),
             format!(
-                "<html {x} xml:lang=\"fr\" lang=\"fr\"><body lang=\"en\" xml:lang=\"en\"><a name=\"n\" id=\"n\">x</a><p name=\"q\" id=\"z\">y</p><span name=\"s\">z</span><input checked=\"checked\" disabled=\"disabled\" /></body></html>"
+                "<html {x} xml:lang=\"fr\" lang=\"fr\"><body lang=\"en\" xml:lang=\"en\"><a name=\"n\">x</a><p name=\"q\" id=\"z\">y</p><span name=\"s\">z</span><input checked=\"checked\" disabled=\"disabled\" /></body></html>"
             )
         );
         assert_eq!(
@@ -1044,9 +1021,14 @@ mod tests {
         );
         assert_eq!(
             rt2("<html><head></head><body><br/><p/></body></html>"),
-            format!(
-                "<html {x}><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\" /></head><body><br /><p></p></body></html>"
-            )
+            format!("<html {x}><head></head><body><br /><p></p></body></html>")
+        );
+        // entities in attributes: libxml2 drops them (text lost); resolved here. In text they stay references.
+        assert_eq!(
+            rt2(&format!(
+                "<p {x} title=\"a&nbsp;b&eacute;&bogus;c\">&nbsp;</p>"
+            )),
+            format!("<p {x} title=\"a\u{a0}béc\">&nbsp;</p>")
         );
         assert_eq!(
             rt2(&format!("<div {x}><head/></div>")),
