@@ -20,6 +20,9 @@ struct Rec {
     digit: bool,
 }
 
+/// A predicate on (code point, record)
+type Pred<'a> = Box<dyn Fn(usize, &Rec) -> bool + 'a>;
+
 fn hex(s: &str) -> usize {
     usize::from_str_radix(s.trim(), 16).expect("code point")
 }
@@ -84,7 +87,7 @@ fn main() {
     }
 
     // makeunicodedata.py's flags
-    let props: [(&str, Box<dyn Fn(usize, &Rec) -> bool>); 7] = [
+    let props: [(&str, Pred); 7] = [
         ("UNASSIGNED", Box::new(|_, r| !r.assigned)),
         ("DIGIT", Box::new(|_, r| r.digit)),
         (
