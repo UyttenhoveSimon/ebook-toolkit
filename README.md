@@ -124,7 +124,7 @@ rust/crates/
 ├── etk-epub/  xml tree · reader · rebuild · repair · polish · correct · fix · check · analyze
 ├── etk-pdf/   PDF layer (hayro) · extract · layout · ocrfix · builder · writer · convert · verify · preview
 └── etk-cli/   the `ebook-toolkit` binary · calibre · batch · fetch · epubcheck
-rust/tools/gen_unidata.py  regenerates the Unicode tables of etk-core
+rust/crates/etk-core/examples/gen_unidata.rs  regenerates the Unicode tables of etk-core
 docs/                      design notes
 ```
 
