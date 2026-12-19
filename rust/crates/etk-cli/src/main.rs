@@ -112,7 +112,7 @@ enum Cmd {
         json: bool,
     },
     /// Write a copy of PDF with two-page spreads split into single pages to OUT; prints true, or false when the
-    /// PDF is not a spread book (nothing written)
+    /// PDF is not a spread book or the engine is hayro, which reads spreads as single pages itself (nothing written)
     #[command(hide = true)]
     SplitSpreads { pdf: String, out: String },
     /// Rebuild + EPUBCheck + word-by-word proof that nothing was lost
@@ -307,10 +307,10 @@ fn main() -> anyhow::Result<()> {
                 println!("{}", etk_pdf::verify::format_report(&r));
             }
         }
+        // hayro reads spread books as virtual pages (convert, verify): nothing to split
+        Cmd::SplitSpreads { .. } if etk_pdf::pdf::hayro_engine() => println!("false"),
         #[cfg(not(feature = "mupdf"))]
-        Cmd::SplitSpreads { .. } => {
-            anyhow::bail!("split-spreads writes a PDF and needs the mupdf feature");
-        }
+        Cmd::SplitSpreads { .. } => unreachable!(),
         #[cfg(feature = "mupdf")]
         Cmd::SplitSpreads { pdf, out } => {
             match etk_pdf::convert::split_spreads(&pdf).map_err(|e| anyhow::anyhow!("{e}"))? {

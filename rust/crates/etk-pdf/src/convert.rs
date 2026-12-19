@@ -129,20 +129,27 @@ impl std::fmt::Display for Stats {
     }
 }
 
+/// Open PDF with hayro, a spread book as its single pages (virtual pages: no split copy), with the TOC
+/// remapped to them (None when not a spread book).
+#[cfg(feature = "hayro")]
+pub fn open_spread(pdf: &str) -> Res<(Doc, Option<Toc>)> {
+    let mut doc = Doc::open_hayro(pdf)?;
+    let toc = match spread_views(&doc)? {
+        Some(v) => {
+            let toc = views_toc(doc.toc()?, &v);
+            doc.set_views(v);
+            Some(toc)
+        }
+        None => None,
+    };
+    Ok((doc, toc))
+}
+
 /// Convert one PDF into an EPUB 3 file.
 pub fn convert(pdf: &str, out: &str, title: &str, author: &str, lang: &str) -> Res<Stats> {
     #[cfg(feature = "hayro")]
     if crate::pdf::hayro_engine() {
-        // spreads become virtual pages: no split copy
-        let mut doc = Doc::open_hayro(pdf)?;
-        let toc = match spread_views(&doc)? {
-            Some(v) => {
-                let toc = views_toc(doc.toc()?, &v);
-                doc.set_views(v);
-                Some(toc)
-            }
-            None => None,
-        };
+        let (doc, toc) = open_spread(pdf)?;
         return convert_with(&doc, toc, out, title, author, lang);
     }
     #[cfg(feature = "mupdf")]

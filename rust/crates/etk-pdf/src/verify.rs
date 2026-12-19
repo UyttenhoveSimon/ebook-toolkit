@@ -71,6 +71,15 @@ pub fn verify(pdf: &str, epub: &str) -> Res<Report> {
     let etok = toks(&et.join(" "));
     let eshing: HashSet<String> = shingles(&etok).into_iter().collect();
 
+    // hayro reads a spread book as its single pages, as the conversion does; with MuPDF the caller passes
+    // the split copy (`split-spreads`)
+    #[cfg(feature = "hayro")]
+    let doc = if crate::pdf::hayro_engine() {
+        crate::convert::open_spread(pdf)?.0
+    } else {
+        Doc::open(pdf)?
+    };
+    #[cfg(not(feature = "hayro"))]
     let doc = Doc::open(pdf)?;
     let mut b = Builder::new(&doc, "en");
     b.analyse()?;
