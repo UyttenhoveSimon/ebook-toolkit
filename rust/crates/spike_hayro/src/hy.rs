@@ -93,7 +93,7 @@ pub struct PageDev {
     new_obj: bool,
     /// signature of the last filled run, to drop the stroke of a fill+stroke text run (MuPDF's `lasttext`)
     last_run: Option<(usize, (i64, i64), u32)>,
-    fonts: HashMap<u128, Rc<FontInfo>>,
+    fonts: HashMap<(Option<u128>, String), Rc<FontInfo>>,
     clip: Rect,
     pub per_run_obj: bool,
     /// marked-content stack: the ActualText still to place, for spans that carry one
@@ -173,24 +173,28 @@ impl PageDev {
         let Glyph::Outline(o) = g else {
             return FontInfo::plain();
         };
-        let Some(fd) = o.font_data() else {
-            return FontInfo::plain();
-        };
+        let fi = o.font_info();
+        let fd = o.font_data();
+        let key = (
+            fd.as_ref().map(|d| d.cache_key),
+            fi.postscript_name.clone().unwrap_or_default(),
+        );
         self.fonts
-            .entry(fd.cache_key)
+            .entry(key)
             .or_insert_with(|| {
-                let (asc, dsc) = ascent_descent(fd.data.as_ref().as_ref())
+                let (asc, dsc) = fd
+                    .as_ref()
+                    .and_then(|fd| ascent_descent(fd.data.as_ref().as_ref()))
                     .filter(|(a, d)| *a != 0.0 || *d != 0.0)
                     .unwrap_or((0.8, -0.2));
-                let name = fd.postscript_name.clone().unwrap_or_default();
                 Rc::new(FontInfo {
-                    italic: fd.is_italic,
-                    serif: fd.is_serif,
-                    mono: fd.is_monospace,
-                    bold: fd.weight.is_some_and(|w| w >= 600),
+                    italic: fi.is_italic,
+                    serif: fi.is_serif,
+                    mono: fi.is_monospace,
+                    bold: fi.weight.is_some_and(|w| w >= 600),
                     asc,
                     dsc,
-                    name,
+                    name: fi.postscript_name.unwrap_or_default(),
                 })
             })
             .clone()
@@ -503,6 +507,8 @@ impl<'a> Device<'a> for PageDev {
             }
             // TEXT_USE_CID_FOR_UNKNOWN_UNICODE
             let s: Vec<u32> = match g.as_unicode() {
+                // WinAnsi 0xAD is a soft hyphen by the spec; MuPDF reads it as a hyphen
+                Some(hayro_cmap::BfString::Char('\u{ad}')) if g.char_code() == 0xad => vec![0x2d],
                 Some(hayro_cmap::BfString::Char(c)) => vec![c as u32],
                 Some(hayro_cmap::BfString::String(s)) => s.chars().map(|c| c as u32).collect(),
                 None => vec![g.char_code()],

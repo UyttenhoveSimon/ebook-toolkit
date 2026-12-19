@@ -1,6 +1,6 @@
 # Replacing MuPDF with hayro
 
-**Status:** prototype (`rust/crates/spike_hayro`), December 2026, hayro 0.10.0.
+**Status:** prototype (`rust/crates/spike_hayro`), December 2026, hayro 0.10.0 with one patch (below).
 **Goal:** release binaries under MIT instead of AGPL-3.0. MuPDF is the only AGPL dependency.
 
 [hayro](https://github.com/LaurenzV/hayro) is a pure-Rust PDF reader and renderer (MIT/Apache-2.0), split into
@@ -35,9 +35,9 @@ mismatched drawings).
 
 | | hayro vs MuPDF |
 |---|---|
-| Words found, in MuPDF's order | 99.91 % |
-| Lines with identical text | 99.80 % |
-| Bold / italic / monospace flags agree | 98.3 % |
+| Words found, in MuPDF's order | 99.94 % |
+| Lines with identical text | 99.97 % |
+| Bold / italic / monospace flags agree | 100.0 % |
 | Font size; line box | ±0.00 pt; ±0.18 pt |
 | Drawings (kind, box, white or not) | 100.0 % (15 extra in hayro) |
 | Image boxes | 100.0 % |
@@ -47,8 +47,8 @@ mismatched drawings).
 | Rendering time (7,084 pages at 2×) | 17.6 s vs 41.3 s (**2.3× faster**) |
 | Render difference | 3/255 per channel on average |
 
-Every line that still differs traces back to the font layer (upstream fixes 1–4 below). The three
-books under 98 % identical lines (L414, L495, L413) only differ by the soft hyphen of fix 4.
+Text and rendering times are from the run before the patch (the patched run skipped rendering).
+No book is under 99.5 % identical lines (lowest: L413, 99.55 %).
 
 Differences between the engines that the prototype absorbs, to keep in the real implementation:
 
@@ -63,30 +63,26 @@ Differences between the engines that the prototype absorbs, to keep in the real 
 
 ## What is left
 
-### Upstream fixes (hayro)
+### Upstream fix (hayro)
 
-1. **Font metadata for Type 1 fonts.** `OutlineGlyph::font_data()` returns `None` for every Type 1
-   font (`hayro-font/src/outline.rs`, `Self::Type1(_) => None`), so the name, weight, italic and
-   monospace flags are unknown. One book set in non-embedded Courier gets no monospace flag at all.
-   Fix: fill `OutlineFontData` for Type 1 fonts too (the standard-14 data is already there, see
-   `StandardFont::is_monospace`).
-2. **Codes missing from a simple font's `/Encoding`.** `code_to_ps_name` (`hayro-font/src/type1.rs`)
-   only falls back to the font program's built-in encoding when the PDF says `BuiltIn`. With
-   `/WinAnsiEncoding` plus `/Differences`, codes the PDF leaves undefined (seen: 1, 2, 3 in a CFF font)
-   get no glyph name and no Unicode. MuPDF falls back to the built-in encoding. Fix: try
-   `program.builtin_encoding_glyph_name(code)` when the encoding gives nothing.
-3. **CID fonts without `ToUnicode`.** `char_code_to_unicode` (`hayro-font/src/cid.rs`) returns `None`
-   when there is no `ToUnicode`. MuPDF falls back to the embedded font's own tables (TrueType `cmap`
-   reversed, CFF glyph names). Seen in Times New Roman subsets with `Identity-H`.
+**Font names and styles for every outline font.** `OutlineGlyph::font_data()` only describes fonts
+with an embedded TrueType or CFF program, so Type 1 fonts and non-embedded standard fonts have no name,
+weight, italic, serif or monospace flag (one book set in non-embedded Courier got no monospace flag at
+all). The fix adds `OutlineGlyph::font_info()`, filled from the font dictionary (`BaseFont`), the font
+descriptor (`Flags`, `FontWeight`) and the font program. It is on the `font-info` branch of
+[UyttenhoveSimon/hayro](https://github.com/UyttenhoveSimon/hayro) (on `main`) and `font-info-0.10`
+(on the 0.10.0 release), which the workspace uses through `[patch.crates-io]` until upstream has it.
+Flag agreement went from 98.3 % to 100.0 %.
 
-4. **WinAnsi 0xAD.** `generated/win_ansi.rs` names code 0xAD `sfthyphen`, which gives U+00AD
-   (soft hyphen) as Unicode; the glyph lookup already maps it to `hyphen` (`lib.rs`). The PDF
-   specification (Annex D) and MuPDF give a plain hyphen. Line-end hyphens in books set with
-   non-embedded WinAnsi fonts come out as soft hyphens.
+Checked and not needed upstream:
 
-Fixes 2 and 3 account for 857 glyphs in 8 books that MuPDF reads and hayro does not (the prototype now
-falls back to the character code, as MuPDF's `TEXT_USE_CID_FOR_UNKNOWN_UNICODE` does, so these show up
-as wrong characters, not U+FFFD). Fix 4 accounts for most of the remaining line differences.
+- *Codes missing from a simple font's `/Encoding`* (codes 1–4 in three books): all in symbol fonts
+  (MathematicalPi, Minion Ornaments, Wingdings); MuPDF also returns the raw codes, as the prototype
+  does with its character-code fallback (`TEXT_USE_CID_FOR_UNKNOWN_UNICODE`).
+- *CID fonts without `ToUnicode`*: identical output in both engines.
+- *WinAnsi 0xAD*: hayro gives U+00AD, which is what the PDF specification (Annex D) says the code means;
+  MuPDF gives a hyphen. The toolkit maps it to a hyphen itself (character code 0xAD with Unicode U+00AD),
+  which lifted the three books that differed most (L414, L495, L413) to 99.5–100 % identical lines.
 
 ### In ebook-toolkit
 
@@ -94,21 +90,19 @@ as wrong characters, not U+FFFD). Fix 4 accounts for most of the remaining line 
    `spike_hayro/src/hy.rs` next to it as the hayro implementation (text dict, drawings, image boxes,
    renders, TOC, page boxes), behind a cargo feature. Block grouping, drawings, images, page boxes and the
    TOC are done in the prototype (results above); the font cache should live across pages.
-2. **Font flags from names.** Keep the name heuristics MuPDF uses (`Bold`, `Black`, `Semibold`, `Italic`,
-   `Oblique`) next to the font descriptor flags.
-3. **Unassigned code points.** Some `ToUnicode` maps point to unassigned code points (one book maps
+2. **Unassigned code points.** Some `ToUnicode` maps point to unassigned code points (one book maps
    every space to U+0E00). MuPDF reports them as they are; `lines_from_blocks` turns them into spaces,
    so nothing new is needed.
-4. **Annotations.** MuPDF's `run_page` draws annotation appearances too; hayro runs the page content
+3. **Annotations.** MuPDF's `run_page` draws annotation appearances too; hayro runs the page content
    only. No difference showed up in the corpus.
-5. **Ascender and descender** come from the font's `hhea`/`OS/2` tables through `skrifa`; bare CFF and
+4. **Ascender and descender** come from the font's `hhea`/`OS/2` tables through `skrifa`; bare CFF and
    Type 1 programs fall back to 0.8 / −0.2, as MuPDF does without FreeType metrics.
-6. **Spread splitting without lopdf.** Two options, both without lopdf:
+5. **Spread splitting without lopdf.** Two options, both without lopdf:
    - *virtual pages*: treat each half of a spread as its own page (a crop rectangle applied to text,
      drawings and renders). No PDF is written. Preferred, since the split PDF only ever feeds the
      converter.
    - *`hayro-write`*: copy pages into a new PDF and set each half's `CropBox`, if a real split PDF is
      needed (e.g. to hand it to OCRmyPDF). `hayro-write` is marked internal by its author, so pin it.
-7. **Validation.** Output will no longer be byte-identical to 2.0. Convert the 100-PDF corpus with
+6. **Validation.** Output will no longer be byte-identical to 2.0. Convert the 100-PDF corpus with
    both engines and compare with `verify` and word-level `diff`; then re-run the library checks
    (`check`, `analyze`) before switching the release binaries to hayro and to MIT.
