@@ -679,7 +679,8 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
                 let mut at = d.index(parent, el);
                 let mut prev = el;
                 for part in &parts[1..] {
-                    let n = d.new_element(&d.name(el).to_string());
+                    let tag = d.name(el).to_owned();
+                    let n = d.new_element(&tag);
                     for (a, v) in d.attrs(el).to_vec() {
                         if a != "id" {
                             d.set_attr(n, &a, &v);
