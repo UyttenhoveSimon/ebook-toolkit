@@ -715,6 +715,8 @@ impl<'a> Device<'a> for PageDev {
             let s: Vec<u32> = match g.as_unicode() {
                 // WinAnsi 0xAD is a soft hyphen by the spec; MuPDF reads it as a hyphen
                 Some(hayro_cmap::BfString::Char('\u{ad}')) if g.char_code() == 0xad => vec![0x2d],
+                // a code mapped to U+FFFD counts as unknown too
+                Some(hayro_cmap::BfString::Char('\u{fffd}')) => vec![g.char_code()],
                 Some(hayro_cmap::BfString::Char(c)) => vec![c as u32],
                 Some(hayro_cmap::BfString::String(s)) => s.chars().map(|c| c as u32).collect(),
                 None => vec![g.char_code()],
