@@ -10,6 +10,8 @@
 //! - `{"retag": "pre", "to": "p", "count": n}`: rename blocks;
 //! - `{"drop": "sub", "text": "z", "count": n}`: remove inline elements with that tag and text;
 //!   `{"drop": "div", "src": "i0026.png", "count": n}` removes the elements showing that image instead;
+//! - `{"split": "text", "count": n}`: start a new block (same tag and class) at each occurrence of the text
+//!   inside a plain block (no inline markup), e.g. numbered questions read as one paragraph;
 //! - `{"join": "start of block", "sep": " ", "count": n}`: merge each block whose letters start with those
 //!   of the key into the previous block (a paragraph cut by a page break);
 //! - `{"trim": "start of block", "count": n}`: remove the stray dots and spaces before the text of each block
@@ -307,6 +309,7 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
     let mut pairs: HashMap<String, Option<String>> = HashMap::new();
     let mut finds: Vec<Find> = Vec::new();
     let (mut retags, mut drops, mut joins, mut trims) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut splits = Vec::new();
     for c in list {
         if let Some(pr) = c.as_array() {
             let k = norm(pr.first().and_then(Value::as_str).unwrap_or(""));
@@ -344,6 +347,9 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
             if c.get("trim").is_some() {
                 trims.push(c);
             }
+            if c.get("split").is_some() {
+                splits.push(c);
+            }
         }
     }
     let mut used: HashMap<String, usize> = pair_keys.iter().map(|k| (k.clone(), 0)).collect();
@@ -353,6 +359,7 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
         vec![0i64; joins.len()],
     );
     let mut thits = vec![0i64; trims.len()];
+    let mut shits = vec![0i64; splits.len()];
     let mut hits = vec![0i64; finds.len()];
     let prep = prepare(&mut finds)?;
     let mut log: Vec<String> = Vec::new();
@@ -638,6 +645,58 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
                 log.push(format!("TRIM\t{}\t", full[..n].trim()));
             }
         }
+        // one block holding several (list items read as one paragraph): a new block starts at each key
+        for (k, c) in splits.iter().enumerate() {
+            let key = str_of(c, "split");
+            if key.trim().is_empty() {
+                return Err(bad("split: empty key".into()));
+            }
+            for el in d.iter(root) {
+                if !leaf_block(&d, el) || !d.nodes[el].children.is_empty() {
+                    continue; // plain blocks only: markup could straddle the cut
+                }
+                let Some(parent) = d.parent(el) else { continue };
+                let text = d.nodes[el].text.clone().unwrap_or_default();
+                let cuts: Vec<usize> = text
+                    .match_indices(key)
+                    .map(|(j, _)| j)
+                    .filter(|&j| !text[..j].trim().is_empty())
+                    .collect();
+                if cuts.is_empty() {
+                    continue;
+                }
+                let mut parts: Vec<&str> = Vec::new();
+                let mut start = 0;
+                for &j in &cuts {
+                    parts.push(&text[start..j]);
+                    start = j;
+                }
+                parts.push(&text[start..]);
+                let parts: Vec<String> = parts.iter().map(|p| p.trim().to_string()).collect();
+                let tail = d.nodes[el].tail.clone();
+                d.nodes[el].text = Some(parts[0].clone());
+                let sep = Some("\n".to_string());
+                let mut at = d.index(parent, el);
+                let mut prev = el;
+                for part in &parts[1..] {
+                    let n = d.new_element(&d.name(el).to_string());
+                    for (a, v) in d.attrs(el).to_vec() {
+                        if a != "id" {
+                            d.set_attr(n, &a, &v);
+                        }
+                    }
+                    d.nodes[n].text = Some(part.clone());
+                    d.nodes[prev].tail = sep.clone();
+                    at += 1;
+                    d.insert(parent, at, n);
+                    prev = n;
+                    shits[k] += 1;
+                    log.push(format!("SPLIT\t{}\t", take(part, 60)));
+                }
+                d.nodes[prev].tail = tail;
+                changed = true;
+            }
+        }
         if changed {
             *raw = d.to_bytes();
         }
@@ -689,6 +748,15 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
             problems.push(format!(
                 "trim {}: {h} hits, expected {}",
                 pyre::repr(&take(str_of(c, "trim"), 60)),
+                count_of(c)
+            ));
+        }
+    }
+    for (c, h) in splits.iter().zip(&shits) {
+        if *h != count_of(c) {
+            problems.push(format!(
+                "split {}: {h} hits, expected {}",
+                pyre::repr(&take(str_of(c, "split"), 60)),
                 count_of(c)
             ));
         }

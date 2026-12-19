@@ -200,6 +200,17 @@ fn join_paragraph_cut_by_page_break() {
 }
 
 #[test]
+fn split_numbered_items_out_of_one_block() {
+    let d = tempfile::tempdir().unwrap();
+    let body = "<p class=\"li\" id=\"q\">1. Who? 2. Why? 3. Where?</p><p>Was <i>machte</i> 2. er?</p>";
+    let fx = json!([{"split": " 2. ", "count": 1}, {"split": " 3. ", "count": 1}]);
+    let (n, out) = run(&d, body, fx).unwrap();
+    assert_eq!(n, 2);
+    let x = member(&out, "OEBPS/a.xhtml");
+    assert!(x.contains("<p class=\"li\" id=\"q\">1. Who?</p>\n<p class=\"li\">2. Why?</p>\n<p class=\"li\">3. Where?</p><p>Was"), "{x}");
+}
+
+#[test]
 fn drop_figure_by_image_file() {
     let d = tempfile::tempdir().unwrap();
     let body = "<p>a</p><div class=\"fig\"><img src=\"../images/i0026.png\" alt=\"\"/></div><div class=\"fig\"><img src=\"../images/i0027.png\" alt=\"\"/></div><p>b</p>";
