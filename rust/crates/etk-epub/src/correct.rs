@@ -7,7 +7,8 @@
 //! - `{"find": "…", "replace": "…", "count": n}`: text replacement, also across inline markup for space
 //!   insertions/deletions and line-break hyphens; `"word": true` matches whole words only;
 //! - `{"regex": "…", "replace": "…", "count": n}`: Python-style regex replacement inside text nodes;
-//! - `{"retag": "pre", "to": "p", "count": n}`: rename blocks;
+//! - `{"retag": "pre", "to": "p", "count": n}`: rename blocks (with `"text"`: only those starting with it);
+//! - `{"insert": "text", "before": "start of block", "tag": "h2", "count": n}`: add a block before another;
 //! - `{"drop": "sub", "text": "z", "count": n}`: remove inline elements with that tag and text;
 //!   `{"drop": "div", "src": "i0026.png", "count": n}` removes the elements showing that image instead;
 //! - `{"split": "text", "count": n}`: start a new block (same tag and class) at each occurrence of the text
@@ -309,7 +310,7 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
     let mut pairs: HashMap<String, Option<String>> = HashMap::new();
     let mut finds: Vec<Find> = Vec::new();
     let (mut retags, mut drops, mut joins, mut trims) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let mut splits = Vec::new();
+    let (mut splits, mut inserts) = (Vec::new(), Vec::new());
     for c in list {
         if let Some(pr) = c.as_array() {
             let k = norm(pr.first().and_then(Value::as_str).unwrap_or(""));
@@ -350,6 +351,9 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
             if c.get("split").is_some() {
                 splits.push(c);
             }
+            if c.get("insert").is_some() {
+                inserts.push(c);
+            }
         }
     }
     let mut used: HashMap<String, usize> = pair_keys.iter().map(|k| (k.clone(), 0)).collect();
@@ -360,6 +364,7 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
     );
     let mut thits = vec![0i64; trims.len()];
     let mut shits = vec![0i64; splits.len()];
+    let mut ihits = vec![0i64; inserts.len()];
     let mut hits = vec![0i64; finds.len()];
     let prep = prepare(&mut finds)?;
     let mut log: Vec<String> = Vec::new();
@@ -426,8 +431,12 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
         }
         for (k, c) in retags.iter().enumerate() {
             let (from, to) = (str_of(c, "retag"), str_of(c, "to"));
+            let only = c.get("text").and_then(Value::as_str).map(letters);
             for el in d.iter(root) {
-                if d.is_element(el) && d.localname(el) == from {
+                if d.is_element(el)
+                    && d.localname(el) == from
+                    && only.as_ref().is_none_or(|k| letters(&d.itertext(el)).starts_with(k.as_str()))
+                {
                     d.set_localname(el, to);
                     rhits[k] += 1;
                     changed = true;
@@ -698,6 +707,32 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
                 changed = true;
             }
         }
+        // a block the conversion lost (a heading read as an image): inserted before the block starting with the key
+        for (k, c) in inserts.iter().enumerate() {
+            let key = letters(str_of(c, "before"));
+            let tag = c.get("tag").and_then(Value::as_str).unwrap_or("p");
+            if key.is_empty() {
+                return Err(bad("insert: empty 'before' key".into()));
+            }
+            for el in d.iter(root) {
+                if !leaf_block(&d, el) || !letters(&d.itertext(el)).starts_with(&key) {
+                    continue;
+                }
+                let Some(parent) = d.parent(el) else { continue };
+                let name = match d.name(el).split_once(':') {
+                    Some((pfx, _)) => format!("{pfx}:{tag}"),
+                    None => tag.to_string(),
+                };
+                let n = d.new_element(&name);
+                d.nodes[n].text = Some(str_of(c, "insert").to_string());
+                d.nodes[n].tail = Some("\n".into());
+                let at = d.index(parent, el);
+                d.insert(parent, at, n);
+                ihits[k] += 1;
+                changed = true;
+                log.push(format!("INSERT\t\t{}", take(str_of(c, "insert"), 60)));
+            }
+        }
         if changed {
             *raw = d.to_bytes();
         }
@@ -749,6 +784,15 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
             problems.push(format!(
                 "trim {}: {h} hits, expected {}",
                 pyre::repr(&take(str_of(c, "trim"), 60)),
+                count_of(c)
+            ));
+        }
+    }
+    for (c, h) in inserts.iter().zip(&ihits) {
+        if *h != count_of(c) {
+            problems.push(format!(
+                "insert before {}: {h} hits, expected {}",
+                pyre::repr(&take(str_of(c, "before"), 60)),
                 count_of(c)
             ));
         }

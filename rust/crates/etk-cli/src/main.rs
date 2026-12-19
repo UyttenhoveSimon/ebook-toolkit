@@ -27,7 +27,8 @@ enum Cmd {
     ///   ["block text", "new text" | null]        replace or delete a whole block
     ///   {"find": "...", "replace": "...", "word": true?}   text replacement
     ///   {"regex": "...", "replace": "..."}       regex replacement inside text nodes
-    ///   {"retag": "pre", "to": "p"}              rename blocks
+    ///   {"retag": "pre", "to": "p", "text"?}     rename blocks (starting with text)
+    ///   {"insert": "text", "before": "...", "tag": "h2"}   add a block before another
     ///   {"drop": "sub", "text": "z"}             remove inline elements
     ///   {"drop": "div", "src": "i0026.png"}      remove the elements showing that image
     ///   {"join": "start of block", "sep": " "}   merge a block into the previous one

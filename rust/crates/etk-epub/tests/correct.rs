@@ -200,6 +200,20 @@ fn join_paragraph_cut_by_page_break() {
 }
 
 #[test]
+fn insert_block_and_retag_by_text() {
+    let d = tempfile::tempdir().unwrap();
+    let body = "<h1>Title</h1><p>»So«, sagte sie.</p><h1>2 Next chapter</h1><p>4 Line 177</p>";
+    let fx = json!([
+        {"insert": "1 First chapter", "before": "»So«, sagte", "tag": "h2", "count": 1},
+        {"retag": "h1", "to": "h2", "text": "2 Next", "count": 1},
+        {"retag": "p", "to": "h2", "text": "4 Line 177", "count": 1}
+    ]);
+    let (_, out) = run(&d, body, fx).unwrap();
+    let x = member(&out, "OEBPS/a.xhtml");
+    assert!(x.contains("<h1>Title</h1><h2>1 First chapter</h2>\n<p>»So«, sagte sie.</p><h2>2 Next chapter</h2><h2>4 Line 177</h2>"), "{x}");
+}
+
+#[test]
 fn split_numbered_items_out_of_one_block() {
     let d = tempfile::tempdir().unwrap();
     let body = "<p class=\"li\" id=\"q\">1. Who? 2. Why? 3. Where?</p><p>Was <i>machte</i> 2. er?</p>";
