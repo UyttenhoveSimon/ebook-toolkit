@@ -6,8 +6,7 @@
 
 [![Rust](https://github.com/UyttenhoveSimon/ebook-toolkit/actions/workflows/rust.yml/badge.svg)](https://github.com/UyttenhoveSimon/ebook-toolkit/actions/workflows/rust.yml)
 ![EPUBCheck](https://img.shields.io/badge/EPUBCheck-0%20errors%20%C2%B7%200%20warnings-brightgreen)
-[![License: MIT](https://img.shields.io/badge/source-MIT-green)](LICENSE)
-![Binaries: MIT from 3.0](https://img.shields.io/badge/binaries-MIT%20from%203.0-green)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 </div>
 
@@ -123,9 +122,8 @@ PDF ──convert──► EPUB ──verify──► every source line found?  
 rust/crates/
 ├── etk-core/  Python-compatible text classes and regexes · difflib · json · dictionaries
 ├── etk-epub/  xml tree · reader · rebuild · repair · polish · correct · fix · check · analyze
-├── etk-pdf/   PDF layer (hayro, MuPDF) · extract · layout · ocrfix · builder · writer · convert · verify · preview
+├── etk-pdf/   PDF layer (hayro) · extract · layout · ocrfix · builder · writer · convert · verify · preview
 └── etk-cli/   the `ebook-toolkit` binary · calibre · batch · fetch · epubcheck
-rust/crates/spike_hayro/   compares the MuPDF and hayro engines (see docs/hayro.md)
 rust/tools/gen_unidata.py  regenerates the Unicode tables of etk-core
 docs/                      design notes
 ```
@@ -134,8 +132,7 @@ docs/                      design notes
 
 ```sh
 cd rust
-cargo test --release         # hayro engine
-cargo test --release --features etk-pdf/mupdf,etk-cli/mupdf   # + golden files of the 1.x Python version (MuPDF)
+cargo test --release         # golden files produced by the 1.x Python version, frozen
 cargo clippy --all-targets -- -D warnings
 ```
 
@@ -154,14 +151,10 @@ paragraphs in `analyze` reports use a fixed seed.
 ## 🔧 PDF engine
 
 PDFs are read with [hayro](https://github.com/LaurenzV/hayro) (pure Rust, MIT/Apache-2.0), which replaced
-MuPDF (AGPL-3.0) so that the binaries can be MIT. On a 100-book corpus (70,446 pages) the conversions pass
+MuPDF in 3.0. On a 100-book corpus (70,446 pages) the conversions pass
 `verify` exactly as MuPDF's do (same pages flagged, same lines dropped), 64 books come out word for word the
 same, and figures render about twice as fast; [docs/hayro.md](docs/hayro.md) has the details.
-
-MuPDF remains available as a cargo feature, to compare the engines or to reproduce 2.x output:
-`cargo install --path rust/crates/etk-cli --features mupdf`, then `ETK_PDF_ENGINE=mupdf` picks it at run
-time. Such a binary links MuPDF and is AGPL-3.0 as a whole. `split-spreads` writes a split PDF only with
-MuPDF; hayro reads spread books as single pages directly.
+Spread books (two printed pages per PDF page) are read as single pages directly.
 
 ## ❓ FAQ
 
@@ -177,15 +170,8 @@ the book so you can find a better source.
 
 ## 📄 License
 
-The source code is MIT, see [LICENSE](LICENSE).
-
-From 3.0 the release binaries are MIT too: all their dependencies are under MIT, Apache-2.0 or similar
-permissive licences.
-
-Binaries up to 2.x, and binaries built with the `mupdf` feature, link [MuPDF](https://mupdf.com)
-(© Artifex Software), which is licensed under the GNU AGPL 3.0, so they are distributed as a whole under
-the AGPL 3.0 (the full text ships in the archive as `COPYING`). The 1.x Python version had the same terms
-through PyMuPDF.
+MIT, see [LICENSE](LICENSE), source and binaries alike; all dependencies are under MIT, Apache-2.0 or
+similar permissive licences.
 
 Word lists fetched by `scripts/get_dicts.sh` come from
 [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (CC BY-SA 4.0) and are not redistributed.

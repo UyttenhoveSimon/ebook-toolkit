@@ -1,6 +1,6 @@
 //! Golden test: every convert() call of the 1.x Python PDF test suite must give the same stats and the same
-//! EPUB members as ebook-toolkit 1.1 did (fixtures generated with it, now frozen). MuPDF only.
-#![cfg(feature = "mupdf")]
+//! EPUB members as ebook-toolkit 1.1 did (fixtures generated with it, now frozen); rendered images only need to
+//! be valid PNGs.
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
@@ -22,8 +22,6 @@ fn python_test_suite_conversions() {
     std::fs::create_dir_all(&tmp).unwrap();
     // the only test in this binary: nothing else reads the environment meanwhile
     unsafe { std::env::set_var("EBOOK_TOOLKIT_DICT", fixtures().join("words")) };
-    // the fixtures are MuPDF's output
-    unsafe { std::env::set_var("ETK_PDF_ENGINE", "mupdf") };
     let mut bad = vec![];
     for c in cases.as_array().unwrap() {
         let name = c["name"].as_str().unwrap();
@@ -74,6 +72,13 @@ fn python_test_suite_conversions() {
         for n in &names {
             let mut b = vec![];
             z.by_name(n).unwrap().read_to_end(&mut b).unwrap();
+            // renders come from hayro, not from MuPDF as in 1.x: same files, other pixels
+            if n.ends_with(".png") {
+                if image::load_from_memory(&b).is_err() {
+                    bad.push(format!("{name}: {n} is not a PNG"));
+                }
+                continue;
+            }
             let h: String = Sha256::digest(mask_uuid(&b))
                 .iter()
                 .map(|x| format!("{x:02x}"))

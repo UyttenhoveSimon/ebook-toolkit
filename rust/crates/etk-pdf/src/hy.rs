@@ -1,8 +1,8 @@
-//! What `mu` gives the converter, computed with hayro instead of MuPDF: text blocks grouped the way
+//! What the converter reads from a PDF, computed with hayro: text blocks grouped the way
 //! MuPDF's structured-text device does (`fz_add_stext_char_imp` in `source/fitz/stext-device.c`, with PyMuPDF's
 //! `get_text("dict")` span and bbox rules), path drawings (`page.get_drawings()`), image boxes
 //! (`page.get_image_info()`), the page rectangle and the outline (`doc.get_toc()`).
-//! Pages are read unrotated, as `etk_pdf::mu` does.
+//! Pages are read unrotated, as PyMuPDF did.
 use crate::types::{Block, Line, Rect, Span};
 use hayro::hayro_interpret::font::{Glyph, GlyphRun};
 use hayro::hayro_interpret::{

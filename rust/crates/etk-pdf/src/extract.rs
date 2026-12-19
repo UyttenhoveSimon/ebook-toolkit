@@ -3,7 +3,7 @@
 use crate::constants::{CTRL, SYMFONT, ligs};
 use crate::pdf::Page;
 use crate::py::{self, *};
-use crate::types::{Block, Rect, Res, Span, TEXT_PRESERVE_IMAGES, TEXTFLAGS_DICT};
+use crate::types::{Block, Rect, Res, Span};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
@@ -218,7 +218,7 @@ fn family(font: &str) -> String {
 /// Return text lines with geometry and font info.
 pub fn page_lines(page: &Page<'_>) -> Res<Vec<PLine>> {
     let rect = page.bound();
-    let blocks = page.text_dict(TEXTFLAGS_DICT & !TEXT_PRESERVE_IMAGES, true)?;
+    let blocks = page.text_dict(true)?;
     Ok(lines_from_blocks(blocks, rect))
 }
 

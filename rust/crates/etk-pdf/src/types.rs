@@ -1,4 +1,4 @@
-//! Engine-neutral PDF types: PyMuPDF's `Rect` (with MuPDF's `float` arithmetic), the `get_text("dict")`
+//! PDF types: PyMuPDF's `Rect` (with MuPDF's `float` arithmetic), the `get_text("dict")`
 //! blocks and the `get_drawings()` paths the converter reads.
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -104,21 +104,6 @@ impl Rect {
         (self.x0, self.y0, self.x1, self.y1)
     }
 }
-
-pub const TEXT_PRESERVE_LIGATURES: u32 = 1;
-pub const TEXT_PRESERVE_WHITESPACE: u32 = 2;
-pub const TEXT_PRESERVE_IMAGES: u32 = 4;
-pub const TEXT_MEDIABOX_CLIP: u32 = 64;
-pub const TEXT_USE_CID_FOR_UNKNOWN_UNICODE: u32 = 128;
-pub const TEXTFLAGS_DICT: u32 = TEXT_PRESERVE_LIGATURES
-    | TEXT_PRESERVE_WHITESPACE
-    | TEXT_MEDIABOX_CLIP
-    | TEXT_PRESERVE_IMAGES
-    | TEXT_USE_CID_FOR_UNKNOWN_UNICODE;
-pub const TEXTFLAGS_TEXT: u32 = TEXT_PRESERVE_LIGATURES
-    | TEXT_PRESERVE_WHITESPACE
-    | TEXT_MEDIABOX_CLIP
-    | TEXT_USE_CID_FOR_UNKNOWN_UNICODE;
 
 #[derive(Clone, Debug)]
 pub struct Span {

@@ -668,8 +668,7 @@ fn jpeg_complete(raw: &[u8]) -> bool {
     sos.is_some_and(|i| raw[i..].windows(2).any(|w| w == b"\xff\xd9"))
 }
 
-/// An SVG image as PNG, white background, the long side at least 1200 px (as 2.x did with MuPDF)
-#[cfg(not(feature = "mupdf"))]
+/// An SVG image as PNG, white background, the long side at least 1200 px
 fn render_svg(raw: &[u8]) -> Option<Vec<u8>> {
     use resvg::{tiny_skia, usvg};
     static FONTS: std::sync::LazyLock<usvg::FontdbResolver> =
@@ -709,28 +708,6 @@ fn render_svg(raw: &[u8]) -> Option<Vec<u8>> {
     let mut out = std::io::Cursor::new(Vec::new());
     im.write_to(&mut out, image::ImageFormat::Png).ok()?;
     Some(out.into_inner())
-}
-
-/// PyMuPDF: `pg.get_pixmap(matrix=Matrix(zoom, zoom), alpha=False).tobytes("png")` with the long side >= 1200 px
-#[cfg(feature = "mupdf")]
-fn render_svg(raw: &[u8]) -> Option<Vec<u8>> {
-    use mupdf::{Colorspace, Document, ImageFormat, Matrix};
-    let doc = Document::from_bytes(raw, "svg").ok()?;
-    let pg = doc.load_page(0).ok()?;
-    let r = pg.bounds().ok()?;
-    let (w, h) = (r.x1 - r.x0, r.y1 - r.y0);
-    let zoom = (1200.0 / w.max(h).max(1.0)).max(1.0);
-    let pix = pg
-        .to_pixmap(
-            &Matrix::new_scale(zoom, zoom),
-            &Colorspace::device_rgb(),
-            false,
-            true,
-        )
-        .ok()?;
-    let mut out = Vec::new();
-    pix.write_to(&mut out, ImageFormat::PNG).ok()?;
-    Some(out)
 }
 
 fn parse_doc(raw: &[u8], p: &str) -> DocEntry {

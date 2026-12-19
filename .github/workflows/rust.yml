@@ -30,7 +30,3 @@ jobs:
         run: cargo clippy --all-targets -p etk-core -p etk-epub -p etk-pdf -p etk-cli -- -D warnings
       - name: Test
         run: cargo test -p etk-core -p etk-epub -p etk-pdf -p etk-cli
-      - name: Lint with MuPDF
-        run: cargo clippy --all-targets -p etk-pdf -p etk-cli --features etk-pdf/mupdf,etk-cli/mupdf -- -D warnings
-      - name: Test with MuPDF
-        run: cargo test -p etk-pdf -p etk-cli --features etk-pdf/mupdf,etk-cli/mupdf

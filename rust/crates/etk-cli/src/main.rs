@@ -111,10 +111,6 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Write a copy of PDF with two-page spreads split into single pages to OUT; prints true, or false when the
-    /// PDF is not a spread book or the engine is hayro, which reads spreads as single pages itself (nothing written)
-    #[command(hide = true)]
-    SplitSpreads { pdf: String, out: String },
     /// Rebuild + EPUBCheck + word-by-word proof that nothing was lost
     Check {
         src: String,
@@ -244,11 +240,7 @@ fn main() -> anyhow::Result<()> {
             let page = doc
                 .page(page as usize)
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
-            let flags = etk_pdf::types::TEXTFLAGS_DICT & !etk_pdf::types::TEXT_PRESERVE_IMAGES;
-            for b in page
-                .text_dict(flags, true)
-                .map_err(|e| anyhow::anyhow!("{e}"))?
-            {
+            for b in page.text_dict(true).map_err(|e| anyhow::anyhow!("{e}"))? {
                 let lines: Vec<serde_json::Value> = b
                     .lines
                     .iter()
@@ -305,21 +297,6 @@ fn main() -> anyhow::Result<()> {
                 println!("{}", etk_core::pyjson::dumps(&v, false, None));
             } else {
                 println!("{}", etk_pdf::verify::format_report(&r));
-            }
-        }
-        // hayro reads spread books as virtual pages (convert, verify): nothing to split
-        Cmd::SplitSpreads { .. } if etk_pdf::pdf::hayro_engine() => println!("false"),
-        #[cfg(not(feature = "mupdf"))]
-        Cmd::SplitSpreads { .. } => unreachable!(),
-        #[cfg(feature = "mupdf")]
-        Cmd::SplitSpreads { pdf, out } => {
-            match etk_pdf::convert::split_spreads(&pdf).map_err(|e| anyhow::anyhow!("{e}"))? {
-                Some((path, _)) => {
-                    std::fs::copy(&path, &out)?;
-                    std::fs::remove_file(&path)?;
-                    println!("true");
-                }
-                None => println!("false"),
             }
         }
         Cmd::Check {

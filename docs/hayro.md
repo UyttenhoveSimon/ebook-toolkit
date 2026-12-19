@@ -1,8 +1,8 @@
 # Replacing MuPDF with hayro
 
-**Status:** the default PDF engine since December 2026 (hayro 0.10.0 with one patch, below). MuPDF is an
-optional second engine: build with `--features mupdf`, pick it with `ETK_PDF_ENGINE=mupdf`. Without it the
-binaries have no AGPL code, so they can be MIT.
+**Status:** done in 3.0 (December 2026): hayro 0.10.0, with one patch (below), is the only PDF engine, and
+MuPDF was removed. The comparison below was made while both engines were in the code (2.x and the 3.0
+development history).
 
 [hayro](https://github.com/LaurenzV/hayro) is a pure-Rust PDF reader and renderer (MIT/Apache-2.0), split into
 crates that can be used one by one:
@@ -18,8 +18,8 @@ crates that can be used one by one:
 
 ## Prototype results
 
-The converter reads PDFs through `etk_pdf::pdf` (`Doc`, `Page`, `Pix`), which dispatches to `mu.rs` (MuPDF) or
-`hy.rs` (hayro). `spike_hayro` opens each PDF with both engines and compares what the converter reads. `hy.rs` gives:
+The converter reads PDFs through `etk_pdf::pdf` (`Doc`, `Page`, `Pix`) on `hy.rs`, which gives what the
+converter used to get from MuPDF:
 
 - **text blocks** grouped as MuPDF's structured-text device does (`fz_add_stext_char_imp` in
   `stext-device.c`: the same space, line and paragraph thresholds, fake-bold and ActualText handling), with
@@ -32,9 +32,8 @@ The converter reads PDFs through `etk_pdf::pdf` (`Doc`, `Page`, `Pix`), which di
 
 Fonts, objects and glyphs are cached per document.
 
-Corpus: 100 PDFs, 70,446 pages (8 of them pure scans without text). Run it with
-`cargo run --release -p spike_hayro -- PDF...` (`DBG=1` prints mismatched lines and TOCs, `DRAWDBG=1`
-mismatched drawings).
+Corpus: 100 PDFs, 70,446 pages (8 of them pure scans without text), compared engine against engine by the
+`spike_hayro` crate (removed with MuPDF; see the git history).
 
 | | hayro vs MuPDF |
 |---|---|
@@ -115,12 +114,12 @@ Checked and not needed upstream:
 ## Notes
 
 - **Spread books** are read as virtual pages: each half of a spread is a page of its own (an x range of
-  the source page applied to text, drawings and renders), so no split PDF is written. `split-spreads` still
-  writes one with MuPDF; with hayro it prints `false`, and `verify` reads the spreads itself.
-- **SVG images** in EPUBs are rendered with resvg (MuPDF with etk-epub's `mupdf` feature).
+  the source page applied to text, drawings and renders), so no split PDF is written; `convert` and `verify`
+  both read spread books that way.
+- **SVG images** in EPUBs are rendered with resvg.
 - **Unassigned code points.** Some `ToUnicode` maps point to unassigned code points (one book maps
   every space to U+0E00). MuPDF reports them as they are; `lines_from_blocks` turns them into spaces.
 - **Annotations.** MuPDF's `run_page` draws annotation appearances too; hayro runs the page content
   only. No difference showed up in the corpus.
-- **2.x output.** A binary built with `--features mupdf` and run with `ETK_PDF_ENGINE=mupdf` gives the
-  same files as 2.0 (the golden tests check it).
+- **Golden tests.** The 1.x conversions still match file for file, but for the pixels of rendered images
+  (another rasteriser); the PyMuPDF line goldens match exactly.

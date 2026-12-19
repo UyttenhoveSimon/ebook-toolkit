@@ -1,6 +1,5 @@
 //! Page-by-page check that every PDF page's body text is present in the EPUB (port of `qa/verify.py`).
 use crate::builder::{Builder, head_key};
-use crate::pdf::Doc;
 use crate::py::*;
 use crate::types::Res;
 use etk_core::pyre::repr;
@@ -71,16 +70,8 @@ pub fn verify(pdf: &str, epub: &str) -> Res<Report> {
     let etok = toks(&et.join(" "));
     let eshing: HashSet<String> = shingles(&etok).into_iter().collect();
 
-    // hayro reads a spread book as its single pages, as the conversion does; with MuPDF the caller passes
-    // the split copy (`split-spreads`)
-    #[cfg(feature = "hayro")]
-    let doc = if crate::pdf::hayro_engine() {
-        crate::convert::open_spread(pdf)?.0
-    } else {
-        Doc::open(pdf)?
-    };
-    #[cfg(not(feature = "hayro"))]
-    let doc = Doc::open(pdf)?;
+    // a spread book as its single pages, as the conversion reads it
+    let doc = crate::convert::open_spread(pdf)?.0;
     let mut b = Builder::new(&doc, "en");
     b.analyse()?;
     let (mut bad, mut tot_p, mut prose, mut raw_words) = (vec![], 0, vec![], 0);

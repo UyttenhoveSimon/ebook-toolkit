@@ -7,8 +7,6 @@ use crate::writer::write_epub;
 use std::collections::HashMap;
 
 pub use crate::pdf::Toc;
-#[cfg(feature = "mupdf")]
-pub use crate::split::split_spreads;
 
 /// `doc.get_toc()`
 pub fn get_toc(doc: &Doc) -> Res<Toc> {
@@ -25,7 +23,7 @@ pub fn spread_gutter(page: &Page<'_>, strict: bool) -> Res<Option<f64>> {
         return Ok(None);
     }
     let mut lines = vec![];
-    for b in page.text_dict(0, false)? {
+    for b in page.text_dict(false)? {
         for l in b.lines {
             let t: String = l.spans.iter().map(|s| s.text.as_str()).collect();
             if len(strip(&t)) > 2 {
@@ -129,11 +127,10 @@ impl std::fmt::Display for Stats {
     }
 }
 
-/// Open PDF with hayro, a spread book as its single pages (virtual pages: no split copy), with the TOC
-/// remapped to them (None when not a spread book).
-#[cfg(feature = "hayro")]
+/// Open PDF, a spread book as its single pages (virtual pages: no split copy), with the TOC remapped to them
+/// (None when not a spread book).
 pub fn open_spread(pdf: &str) -> Res<(Doc, Option<Toc>)> {
-    let mut doc = Doc::open_hayro(pdf)?;
+    let mut doc = Doc::open(pdf)?;
     let toc = match spread_views(&doc)? {
         Some(v) => {
             let toc = views_toc(doc.toc()?, &v);
@@ -147,24 +144,8 @@ pub fn open_spread(pdf: &str) -> Res<(Doc, Option<Toc>)> {
 
 /// Convert one PDF into an EPUB 3 file.
 pub fn convert(pdf: &str, out: &str, title: &str, author: &str, lang: &str) -> Res<Stats> {
-    #[cfg(feature = "hayro")]
-    if crate::pdf::hayro_engine() {
-        let (doc, toc) = open_spread(pdf)?;
-        return convert_with(&doc, toc, out, title, author, lang);
-    }
-    #[cfg(feature = "mupdf")]
-    {
-        match split_spreads(pdf)? {
-            Some((path, toc)) => {
-                let r = convert_doc(path.to_str().unwrap(), Some(toc), out, title, author, lang);
-                let _ = std::fs::remove_file(&path);
-                r
-            }
-            None => convert_doc(pdf, None, out, title, author, lang),
-        }
-    }
-    #[cfg(not(feature = "mupdf"))]
-    unreachable!("hayro_engine() is always true without MuPDF")
+    let (doc, toc) = open_spread(pdf)?;
+    convert_with(&doc, toc, out, title, author, lang)
 }
 
 re!(
@@ -173,18 +154,6 @@ re!(
     r"(?i)\.(pdf|tif+|jpe?g|png|html?)$|^[\w-]*\d{3,}[\w-]*$"
 );
 re!(TAGS, rx, "<[^>]+>");
-
-#[cfg(feature = "mupdf")]
-fn convert_doc(
-    pdf: &str,
-    toc: Option<Toc>,
-    out: &str,
-    title: &str,
-    author: &str,
-    lang: &str,
-) -> Res<Stats> {
-    convert_with(&Doc::open(pdf)?, toc, out, title, author, lang)
-}
 
 fn convert_with(
     doc: &Doc,

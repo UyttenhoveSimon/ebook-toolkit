@@ -8,27 +8,16 @@ version.workspace = true
 etk-core = { version = "3.0.0", path = "../etk-core" }
 etk-epub = { version = "3.0.0", path = "../etk-epub" }
 fancy-regex = "0.21.0"
-hayro = { version = "0.10.0", optional = true }
-hayro-cmap = { version = "0.1.2", optional = true }
+hayro = "0.10.0"
+hayro-cmap = "0.1.2"
 image = "0.25.10"
-lock_api = { version = "0.4", optional = true }
-mupdf = { version = "0.8.0", default-features = false, features = ["base14-fonts", "img", "svg"], optional = true }
-mupdf-sys = { version = "0.8.0", default-features = false, optional = true }
-parking_lot = { version = "0.12", optional = true }
 regex = "1.13.2"
-self_cell = { version = "1.3.0", optional = true }
-skrifa = { version = "0.50.0", optional = true }
+self_cell = "1.3.0"
+skrifa = "0.50.0"
 tempfile = "3.27.0"
 unicode-normalization = "0.1.26"
 uuid = { version = "1.29.3", features = ["v4"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
-
-[features]
-default = ["hayro"]
-# MuPDF (AGPL-3.0) as a second PDF engine, picked with ETK_PDF_ENGINE=mupdf
-mupdf = ["etk-epub/mupdf", "dep:mupdf", "dep:mupdf-sys", "dep:lock_api", "dep:parking_lot"]
-# hayro (MIT/Apache-2.0) as the PDF engine
-hayro = ["dep:hayro", "dep:hayro-cmap", "dep:self_cell", "dep:skrifa"]
 
 [dev-dependencies]
 regex = "1.13.2"
