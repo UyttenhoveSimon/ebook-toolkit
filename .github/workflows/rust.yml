@@ -30,3 +30,7 @@ jobs:
         run: cargo clippy --all-targets -p etk-core -p etk-epub -p etk-pdf -p etk-cli -- -D warnings
       - name: Test
         run: cargo test -p etk-core -p etk-epub -p etk-pdf -p etk-cli
+      - name: Lint without MuPDF
+        run: cargo clippy --all-targets -p etk-pdf -p etk-cli --no-default-features --features hayro -- -D warnings
+      - name: Test without MuPDF
+        run: cargo test -p etk-pdf -p etk-cli --no-default-features --features hayro
