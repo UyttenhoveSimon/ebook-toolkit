@@ -30,8 +30,8 @@ pub fn montage(epub: &str, out_png: &str) -> Res<Vec<usize>> {
         )
         .into());
     }
-    let d = mupdf::Document::open(pdf.to_str().unwrap())?;
-    let n = d.page_count()? as usize;
+    let d = crate::pdf::Doc::open(pdf.to_str().unwrap())?;
+    let n = d.page_count()?;
     let idx: Vec<usize> = fractions
         .iter()
         .map(|f| (n - 1).min((f * n as f64) as usize))
@@ -40,8 +40,7 @@ pub fn montage(epub: &str, out_png: &str) -> Res<Vec<usize>> {
     let mut sheet = RgbImage::from_pixel(w * 3, h * 2, Rgb([255, 255, 255]));
     let s = 60.0 / 72.0;
     for (k, &p) in idx.iter().enumerate().take(6) {
-        let page = d.load_page(p as i32)?;
-        let pix = crate::mu::render(&page, [s, 0.0, 0.0, s, 0.0, 0.0], None, false)?;
+        let pix = d.page(p)?.render([s, 0.0, 0.0, s, 0.0, 0.0], None, false)?;
         let (pw, ph) = (pix.width(), pix.height());
         let img = RgbImage::from_raw(pw, ph, pix.samples().to_vec()).ok_or("bad pixmap")?;
         // keep proportions, centred in the cell (insert_image's default)

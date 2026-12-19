@@ -5,9 +5,9 @@ use crate::extract::{PLine, norm_key, page_lines};
 use crate::layout::{Cache, Pg, RotMap, figure_regions, scan_images};
 use crate::mu::{self, Rect, Res};
 use crate::ocrfix::{CONF, load_dict};
+use crate::pdf::{Doc, Page};
 use crate::py::*;
 use crate::text::wordy;
-use mupdf::Document;
 use std::collections::{HashMap, HashSet};
 
 re!(
@@ -139,7 +139,7 @@ struct Prev {
 }
 
 pub struct Builder<'a> {
-    doc: &'a Document,
+    doc: &'a Doc,
     lang: String,
     pub images: Vec<(String, Vec<u8>)>,
     pub pages: Vec<Vec<PLine>>,
@@ -168,7 +168,7 @@ fn count(r: &Regex, s: &str) -> usize {
 }
 
 impl<'a> Builder<'a> {
-    pub fn new(doc: &'a Document, lang: &str) -> Builder<'a> {
+    pub fn new(doc: &'a Doc, lang: &str) -> Builder<'a> {
         Builder {
             doc,
             lang: lang.to_string(),
@@ -194,7 +194,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn pg<'b>(&'b self, page: &'b mupdf::Page, pno: usize) -> Pg<'b> {
+    fn pg<'b>(&'b self, page: &'b Page<'b>, pno: usize) -> Pg<'b> {
         Pg {
             page,
             pno,
@@ -212,16 +212,16 @@ impl<'a> Builder<'a> {
     }
 
     pub fn analyse(&mut self) -> Res<()> {
-        let n = self.doc.page_count()? as usize;
+        let n = self.doc.page_count()?;
         let (mut sizes, mut prose, mut tops) = (
             Counter::<FKey>::default(),
             Counter::<FKey>::default(),
             Counter::<String>::default(),
         );
         for pno in 0..n {
-            let page = self.doc.load_page(pno as i32)?;
+            let page = self.doc.page(pno)?;
             let lines = page_lines(&page)?;
-            let rect = mu::bound(&page);
+            let rect = page.bound();
             let h = rect.height();
             for l in &lines {
                 sizes.add(FKey(l.size), len(&l.text) as i64);
@@ -242,7 +242,7 @@ impl<'a> Builder<'a> {
         self.body_default = sizes.is_empty();
         let mut nsc = 0;
         for pno in 0..n {
-            let page = self.doc.load_page(pno as i32)?;
+            let page = self.doc.page(pno)?;
             nsc += !scan_images(&self.pg(&page, pno), &self.pages[pno])?.is_empty() as usize;
         }
         self.scanned_doc = nsc as f64 > 0.5 * n as f64;
@@ -859,7 +859,7 @@ impl<'a> Builder<'a> {
         m.map(|x| x as f32)
     }
 
-    pub fn page_figs(&self, page: &mupdf::Page, pno: usize) -> Res<(Vec<Rect>, RotMap)> {
+    pub fn page_figs(&self, page: &Page<'_>, pno: usize) -> Res<(Vec<Rect>, RotMap)> {
         let h = self.rects[pno].height();
         let lines: Vec<PLine> = self.pages[pno]
             .iter()
@@ -873,7 +873,7 @@ impl<'a> Builder<'a> {
     pub fn prerender(&mut self, path: Option<&str>) -> Res<()> {
         let mut jobs: Vec<(usize, Rect, [f32; 6])> = vec![];
         for pno in 0..self.pages.len() {
-            let page = self.doc.load_page(pno as i32)?;
+            let page = self.doc.page(pno)?;
             let (figs, rot) = self.page_figs(&page, pno)?;
             for r in figs {
                 jobs.push((pno, r, Self::fig_matrix(&rot, &r)));
@@ -886,6 +886,7 @@ impl<'a> Builder<'a> {
         let mut pngs: Vec<Option<Vec<u8>>> = vec![None; jobs.len()];
         match path {
             Some(path) if jobs.len() >= 16 && n > 1 && std::path::Path::new(path).exists() => {
+                let hayro = self.doc.is_hayro();
                 let res: Vec<Res<Vec<(usize, Png)>>> = std::thread::scope(|s| {
                     let hs: Vec<_> = (0..n)
                         .map(|t| {
@@ -894,12 +895,18 @@ impl<'a> Builder<'a> {
                             std::thread::Builder::new()
                                 .stack_size(64 << 20)
                                 .spawn_scoped(s, move || -> Res<Vec<(usize, Png)>> {
-                                    let d = mu::Isolated::open(path)?;
                                     let mut out = vec![];
-                                    for (i, (pno, r, m)) in
-                                        jobs.iter().enumerate().skip(t).step_by(n)
-                                    {
-                                        out.push((i, d.render_png(*pno, r, *m)?));
+                                    let mine = jobs.iter().enumerate().skip(t).step_by(n);
+                                    if hayro {
+                                        let d = Doc::open_hayro(path)?;
+                                        for (i, (pno, r, m)) in mine {
+                                            out.push((i, d.render_png(*pno, r, *m)?));
+                                        }
+                                    } else {
+                                        let d = mu::Isolated::open(path)?;
+                                        for (i, (pno, r, m)) in mine {
+                                            out.push((i, d.render_png(*pno, r, *m)?));
+                                        }
                                     }
                                     Ok(out)
                                 })
@@ -916,7 +923,7 @@ impl<'a> Builder<'a> {
             }
             _ => {
                 for (i, (pno, r, m)) in jobs.iter().enumerate() {
-                    pngs[i] = render_one(self.doc, *pno, r, *m)?;
+                    pngs[i] = self.doc.render_png(*pno, r, *m)?;
                 }
             }
         }
@@ -1367,14 +1374,4 @@ pub fn prerotate(m: [f64; 6], theta: f64) -> [f64; 6] {
             f,
         ]
     }
-}
-
-/// Render one figure clip; None when it is blank (empty box, blank scanned page).
-fn render_one(doc: &Document, pno: usize, rect: &Rect, m: [f32; 6]) -> Res<Option<Vec<u8>>> {
-    let page = doc.load_page(pno as i32)?;
-    let pix = mu::render(&page, m, Some(*rect), true)?;
-    if mu::blank(pix.samples()) {
-        return Ok(None);
-    }
-    Ok(Some(mu::png(&pix)?))
 }

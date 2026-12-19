@@ -193,10 +193,10 @@ fn main() -> anyhow::Result<()> {
             println!("{}", s.join(" "));
         }
         Cmd::PdfLines { pdf, from, to } => {
-            let doc = mupdf::Document::open(pdf.as_str())?;
-            let n = doc.page_count()?;
+            let doc = etk_pdf::pdf::Doc::open(pdf.as_str()).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let n = doc.page_count().map_err(|e| anyhow::anyhow!("{e}"))? as i32;
             for p in from.unwrap_or(0)..to.unwrap_or(n).min(n) {
-                let page = doc.load_page(p)?;
+                let page = doc.page(p as usize).map_err(|e| anyhow::anyhow!("{e}"))?;
                 let lines =
                     etk_pdf::extract::page_lines(&page).map_err(|e| anyhow::anyhow!("{e}"))?;
                 let v: Vec<serde_json::Value> = lines
@@ -219,17 +219,17 @@ fn main() -> anyhow::Result<()> {
             }
         }
         Cmd::PdfFigs { pdf, from, to } => {
-            let doc = mupdf::Document::open(pdf.as_str())?;
-            let n = doc.page_count()?;
+            let doc = etk_pdf::pdf::Doc::open(pdf.as_str()).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let n = doc.page_count().map_err(|e| anyhow::anyhow!("{e}"))? as i32;
             let cache = etk_pdf::layout::Cache::default();
             for p in from.unwrap_or(0)..to.unwrap_or(n).min(n) {
-                let page = doc.load_page(p)?;
+                let page = doc.page(p as usize).map_err(|e| anyhow::anyhow!("{e}"))?;
                 let e = |e| anyhow::anyhow!("{e}");
                 let lines = etk_pdf::extract::page_lines(&page).map_err(e)?;
                 let pg = etk_pdf::layout::Pg {
                     page: &page,
                     pno: p as usize,
-                    rect: etk_pdf::mu::bound(&page),
+                    rect: page.bound(),
                     cache: &cache,
                 };
                 let (figs, rot) = etk_pdf::layout::figure_regions(&pg, &lines)
@@ -240,11 +240,14 @@ fn main() -> anyhow::Result<()> {
             }
         }
         Cmd::PdfDict { pdf, page } => {
-            let doc = mupdf::Document::open(pdf.as_str())?;
-            let page = doc.load_page(page)?;
+            let doc = etk_pdf::pdf::Doc::open(pdf.as_str()).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let page = doc
+                .page(page as usize)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
             let flags = etk_pdf::mu::TEXTFLAGS_DICT & !etk_pdf::mu::TEXT_PRESERVE_IMAGES;
-            for b in
-                etk_pdf::mu::text_dict(&page, flags, true).map_err(|e| anyhow::anyhow!("{e}"))?
+            for b in page
+                .text_dict(flags, true)
+                .map_err(|e| anyhow::anyhow!("{e}"))?
             {
                 let lines: Vec<serde_json::Value> = b
                     .lines

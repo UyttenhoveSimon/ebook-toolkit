@@ -1,9 +1,9 @@
-//! What `etk_pdf::mu` gives the converter, computed with hayro instead of MuPDF: text blocks grouped the way
+//! What `mu` gives the converter, computed with hayro instead of MuPDF: text blocks grouped the way
 //! MuPDF's structured-text device does (`fz_add_stext_char_imp` in `source/fitz/stext-device.c`, with PyMuPDF's
 //! `get_text("dict")` span and bbox rules), path drawings (`page.get_drawings()`), image boxes
 //! (`page.get_image_info()`), the page rectangle and the outline (`doc.get_toc()`).
 //! Pages are read unrotated, as `etk_pdf::mu` does.
-use etk_pdf::mu::{Block, Line, Rect, Span};
+use crate::types::{Block, Line, Rect, Span};
 use hayro::hayro_interpret::font::{Glyph, GlyphRun};
 use hayro::hayro_interpret::{
     BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
@@ -16,6 +16,9 @@ use hayro::kurbo::{Affine, BezPath, PathEl, Point, Vec2};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// Font facts by font program and PostScript name, kept for the whole document
+pub type Fonts = HashMap<(Option<u128>, String), Rc<FontInfo>>;
+
 const PARAGRAPH_DIST: f64 = 1.5;
 const SPACE_DIST: f64 = 0.15;
 const SPACE_MAX_DIST: f64 = 0.8;
@@ -24,7 +27,7 @@ const FAKE_BOLD_MAX_DIST: f64 = 0.1;
 
 /// Font facts MuPDF keeps on `fz_font`
 #[derive(Debug)]
-struct FontInfo {
+pub struct FontInfo {
     name: String,
     italic: bool,
     serif: bool,
@@ -75,7 +78,7 @@ struct HBlock {
 
 /// A path of `page.get_drawings()` with the keys the converter reads
 #[derive(Clone, Debug)]
-pub struct Draw {
+pub struct HyDraw {
     pub kind: &'static str,
     pub rect: Rect,
     pub fill: Option<Vec<f32>>,
@@ -93,14 +96,14 @@ pub struct PageDev {
     new_obj: bool,
     /// signature of the last filled run, to drop the stroke of a fill+stroke text run (MuPDF's `lasttext`)
     last_run: Option<(usize, (i64, i64), u32)>,
-    fonts: HashMap<(Option<u128>, String), Rc<FontInfo>>,
+    pub(crate) fonts: Fonts,
     clip: Rect,
     pub per_run_obj: bool,
     /// marked-content stack: the ActualText still to place, for spans that carry one
     actual: Vec<Option<Vec<u32>>>,
     /// trm, font, colour and mode of the last character sent (MuPDF's `dev->last`)
     last: Option<(Affine, Rc<FontInfo>, u32, u8)>,
-    pub draws: Vec<Draw>,
+    pub draws: Vec<HyDraw>,
     pub images: Vec<Rect>,
 }
 
@@ -444,7 +447,7 @@ impl<'a> Device<'a> for PageDev {
             prev.kind = "fs";
             return;
         }
-        self.draws.push(Draw {
+        self.draws.push(HyDraw {
             kind,
             rect,
             fill,
@@ -631,7 +634,12 @@ pub fn rotation(page: &Page<'_>) -> i32 {
 }
 
 /// Run the page unrotated through the device.
-pub fn run<'a>(page: &Page<'a>, cache: &InterpreterCache<'a>, per_run_obj: bool) -> PageDev {
+pub fn run<'a>(
+    page: &Page<'a>,
+    cache: &InterpreterCache<'a>,
+    per_run_obj: bool,
+    fonts: Fonts,
+) -> PageDev {
     let cb = page.intersected_crop_box();
     let (w, h) = page.base_dimensions();
     let t = Affine::new([1.0, 0.0, 0.0, -1.0, -cb.x0, cb.y0 + h as f64]);
@@ -644,7 +652,7 @@ pub fn run<'a>(page: &Page<'a>, cache: &InterpreterCache<'a>, per_run_obj: bool)
         maybe_bullet: false,
         new_obj: true,
         last_run: None,
-        fonts: HashMap::new(),
+        fonts,
         clip: Rect::new(0.0, 0.0, w as f64, h as f64),
         per_run_obj,
         actual: vec![],
@@ -1024,4 +1032,109 @@ pub fn toc(pdf: &Pdf) -> Vec<(i32, String, i64)> {
         );
     }
     out
+}
+
+// ---------------------------------------------------------------- documents
+
+struct Caches<'a> {
+    interp: InterpreterCache<'a>,
+    render: hayro::RenderCache<'a>,
+}
+
+self_cell::self_cell!(
+    struct Inner {
+        owner: Pdf,
+        #[not_covariant]
+        dependent: Caches,
+    }
+);
+
+/// A PDF read with hayro, with the caches (fonts, objects, glyphs) kept across pages.
+pub struct HyDoc {
+    inner: Inner,
+    fonts: std::cell::RefCell<Fonts>,
+}
+
+impl HyDoc {
+    pub fn open(path: &str) -> crate::types::Res<HyDoc> {
+        let pdf = Pdf::new(std::fs::read(path)?)
+            .map_err(|e| format!("hayro cannot open {path}: {e:?}"))?;
+        Ok(HyDoc {
+            inner: Inner::new(pdf, |_| Caches {
+                interp: InterpreterCache::new(),
+                render: hayro::RenderCache::new(),
+            }),
+            fonts: Default::default(),
+        })
+    }
+
+    pub fn page_count(&self) -> usize {
+        self.inner.borrow_owner().pages().len()
+    }
+
+    pub fn toc(&self) -> Vec<(i32, String, i64)> {
+        toc(self.inner.borrow_owner())
+    }
+
+    /// `(page.rect, page.rotation)`
+    pub fn page_box(&self, pno: usize) -> (Rect, i32) {
+        let p = &self.inner.borrow_owner().pages()[pno];
+        (bound(p), rotation(p))
+    }
+
+    /// Run a page's content through the text, path and image device.
+    pub fn run(&self, pno: usize) -> PageDev {
+        let fonts = std::mem::take(&mut *self.fonts.borrow_mut());
+        let mut dev = self
+            .inner
+            .with_dependent(|pdf, c| run(&pdf.pages()[pno], &c.interp, false, fonts));
+        *self.fonts.borrow_mut() = std::mem::take(&mut dev.fonts);
+        dev
+    }
+
+    /// `page.get_pixmap(matrix=m, clip=clip)` on a white background: (width, height, RGBA samples)
+    pub fn render(&self, pno: usize, m: [f32; 6], clip: Option<Rect>) -> (u16, u16, Vec<u8>) {
+        use hayro::vello_cpu;
+        self.inner.with_dependent(|pdf, c| {
+            let page = &pdf.pages()[pno];
+            let m = Affine::new(m.map(|x| x as f64));
+            let mut r = bound(page);
+            if let Some(c) = clip {
+                r = r.intersect(&c);
+            }
+            let b = m.transform_rect_bbox(hayro::kurbo::Rect::new(r.x0, r.y0, r.x1, r.y1));
+            // fz_round_rect
+            let (x0, y0) = ((b.x0 + 0.001).floor(), (b.y0 + 0.001).floor());
+            let (x1, y1) = ((b.x1 - 0.001).ceil(), (b.y1 - 0.001).ceil());
+            let (w, h) = (((x1 - x0).max(0.0)) as u16, ((y1 - y0).max(0.0)) as u16);
+            if w == 0 || h == 0 {
+                return (w, h, vec![]);
+            }
+            let t = Affine::translate((-x0, -y0))
+                * m
+                * Affine::new(page.initial_transform(true).as_coeffs());
+            let mut ctx = vello_cpu::RenderContext::new(w, h);
+            hayro::render_into(
+                page,
+                &c.render,
+                &InterpreterSettings::default(),
+                &hayro::RenderSettings::default(),
+                &mut ctx,
+                t,
+            );
+            ctx.flush();
+            let mut pix = vello_cpu::Pixmap::new(w, h);
+            ctx.render_with(
+                &mut pix,
+                &mut vello_cpu::Resources::default(),
+                vello_cpu::RasterizerSettings {
+                    target_init: vello_cpu::TargetInit::Clear(
+                        vello_cpu::color::palette::css::WHITE,
+                    ),
+                    ..Default::default()
+                },
+            );
+            (w, h, pix.data_as_u8_slice().to_vec())
+        })
+    }
 }

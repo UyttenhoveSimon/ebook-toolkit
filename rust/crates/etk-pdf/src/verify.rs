@@ -1,9 +1,9 @@
 //! Page-by-page check that every PDF page's body text is present in the EPUB (port of `qa/verify.py`).
 use crate::builder::{Builder, head_key};
 use crate::mu::Res;
+use crate::pdf::Doc;
 use crate::py::*;
 use etk_core::pyre::repr;
-use mupdf::Document;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
@@ -71,7 +71,7 @@ pub fn verify(pdf: &str, epub: &str) -> Res<Report> {
     let etok = toks(&et.join(" "));
     let eshing: HashSet<String> = shingles(&etok).into_iter().collect();
 
-    let doc = Document::open(pdf)?;
+    let doc = Doc::open(pdf)?;
     let mut b = Builder::new(&doc, "en");
     b.analyse()?;
     let (mut bad, mut tot_p, mut prose, mut raw_words) = (vec![], 0, vec![], 0);
@@ -81,7 +81,7 @@ pub fn verify(pdf: &str, epub: &str) -> Res<Report> {
         heads.add(head_key(&l.text), 1);
     }
     for pno in 0..b.pages.len() {
-        let page = doc.load_page(pno as i32)?;
+        let page = doc.page(pno)?;
         let h = b.rects[pno].height();
         for l in &b.pages[pno] {
             if b.is_furniture(l, h, pno) {

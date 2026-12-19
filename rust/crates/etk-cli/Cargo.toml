@@ -20,3 +20,7 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 [[bin]]
 name = "ebook-toolkit"
 path = "src/main.rs"
+
+[features]
+# hayro as a second PDF engine (ETK_PDF_ENGINE=hayro)
+hayro = ["etk-pdf/hayro"]

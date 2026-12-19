@@ -1,9 +1,9 @@
 //! Figures, tables, rotated content and scanned-page detection (port of `pdf/layout.py`).
 use crate::extract::PLine;
-use crate::mu::{self, Rect, Res};
+use crate::mu::{Rect, Res};
+use crate::pdf::Page;
 use crate::py::*;
 use crate::text::wordy;
-use mupdf::Page;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -19,7 +19,7 @@ pub struct Cache {
 
 /// A page with its number, `page.rect` and the document caches.
 pub struct Pg<'a> {
-    pub page: &'a Page,
+    pub page: &'a Page<'a>,
     pub pno: usize,
     pub rect: Rect,
     pub cache: &'a Cache,
@@ -30,7 +30,7 @@ impl Pg<'_> {
         if let Some(v) = self.cache.imginfo.borrow().get(&self.pno) {
             return Ok(v.clone());
         }
-        let v = mu::image_bboxes(self.page)?;
+        let v = self.page.image_bboxes()?;
         self.cache.imginfo.borrow_mut().insert(self.pno, v.clone());
         Ok(v)
     }
@@ -39,7 +39,9 @@ impl Pg<'_> {
         if let Some(v) = self.cache.lowres.borrow().get(&self.pno) {
             return Ok(v.clone());
         }
-        let pix = mu::render(self.page, [0.25, 0.0, 0.0, 0.25, 0.0, 0.0], None, true)?;
+        let pix = self
+            .page
+            .render([0.25, 0.0, 0.0, 0.25, 0.0, 0.0], None, true)?;
         let v = std::rc::Rc::new((
             pix.width() as usize,
             pix.height() as usize,
@@ -245,7 +247,7 @@ pub fn figure_regions(pg: &Pg, lines: &[PLine]) -> Res<(Vec<Rect>, RotMap)> {
         imgs.push(r);
     }
     let mut draws = vec![];
-    for dr in mu::drawings(pg.page)? {
+    for dr in pg.page.drawings()? {
         let r = dr.rect.intersect(&pr);
         if r.is_empty() {
             continue;

@@ -375,13 +375,13 @@ pub struct BatchArgs {
 }
 
 fn chars_per_page(pdf: &str) -> Res<f64> {
-    let d = mupdf::Document::open(pdf).map_err(err)?;
-    let n = d.page_count().map_err(err)? as usize;
+    let d = etk_pdf::pdf::Doc::open(pdf).map_err(err)?;
+    let n = d.page_count().map_err(err)?;
     let idx: Vec<usize> = (0..n).step_by((n / 20).max(1)).collect();
     let mut tot = 0;
     for &i in &idx {
-        let p = d.load_page(i as i32).map_err(err)?;
-        tot += etk_core::pystr::strip(&etk_pdf::mu::plain_text(&p).map_err(err)?)
+        let p = d.page(i).map_err(err)?;
+        tot += etk_core::pystr::strip(&p.plain_text().map_err(err)?)
             .chars()
             .count();
     }

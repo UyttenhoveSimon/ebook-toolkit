@@ -1,6 +1,8 @@
 # Replacing MuPDF with hayro
 
-**Status:** prototype (`rust/crates/spike_hayro`), December 2026, hayro 0.10.0 with one patch (below).
+**Status:** second engine of `etk-pdf` behind the cargo feature `hayro`, December 2026, hayro 0.10.0 with one
+patch (below). MuPDF stays the default; `ETK_PDF_ENGINE=hayro` switches a build made with
+`cargo build --release -p etk-cli --features hayro`.
 **Goal:** release binaries under MIT instead of AGPL-3.0. MuPDF is the only AGPL dependency.
 
 [hayro](https://github.com/LaurenzV/hayro) is a pure-Rust PDF reader and renderer (MIT/Apache-2.0), split into
@@ -18,8 +20,8 @@ crates that can be used one by one:
 
 ## Prototype results
 
-`spike_hayro` runs both engines on the same pages and compares what the converter reads from them. Its
-`hy.rs` is the hayro side of `etk_pdf::mu`:
+The converter reads PDFs through `etk_pdf::pdf` (`Doc`, `Page`, `Pix`), which dispatches to `mu.rs` (MuPDF) or
+`hy.rs` (hayro). `spike_hayro` opens each PDF with both engines and compares what the converter reads. `hy.rs` gives:
 
 - **text blocks** grouped as MuPDF's structured-text device does (`fz_add_stext_char_imp` in
   `stext-device.c`: the same space, line and paragraph thresholds, fake-bold and ActualText handling), with
@@ -27,7 +29,10 @@ crates that can be used one by one:
   (`extract::lines_from_blocks`), as MuPDF's blocks do;
 - **drawings** (`get_drawings()`: kind, box, fill colour);
 - **image boxes** (`get_image_info()`: shadings count as images, as in MuPDF);
-- **page box and rotation**, and the **TOC** (`/Outlines`, named destinations, `GoTo` actions).
+- **page box and rotation**, and the **TOC** (`/Outlines`, named destinations, `GoTo` actions);
+- **renders** with MuPDF's matrix, clip and pixel rounding (gray or RGB, PNG through `image`).
+
+Fonts, objects and glyphs are cached per document.
 
 Corpus: 100 PDFs, 70,446 pages (8 of them pure scans without text). Run it with
 `cargo run --release -p spike_hayro -- PDF...` (`DBG=1` prints mismatched lines and TOCs, `DRAWDBG=1`
@@ -47,14 +52,25 @@ mismatched drawings).
 | Rendering time (7,084 pages at 2×) | 17.6 s vs 41.3 s (**2.3× faster**) |
 | Render difference | 3/255 per channel on average |
 
-Text and rendering times are from the run before the patch (the patched run skipped rendering).
+Times are from the run before the patch, on a less busy machine; through `etk_pdf::pdf` the same corpus took
+91.7 s vs 90.5 s for text and 43.6 s vs 63.9 s for renders, with a render difference of 2.99.
 No book is under 99.5 % identical lines (lowest: L413, 99.55 %).
+
+Whole conversions (`ETK_PDF_ENGINE=hayro ebook-toolkit convert`, compared with `ebook-toolkit diff` against
+the MuPDF EPUB), first sample:
+
+| Book | Word-level changes |
+|---|---|
+| L414, W_conv_127 | none |
+| L222, L420 | 1 (a stray ". ." line; an author line kept) |
+| L152 | 1 (a page marker "M01" moved) |
+| L406 | 16 (drop caps not joined, a few paragraphs in another order) |
 
 Differences between the engines that the prototype absorbs, to keep in the real implementation:
 
 - hayro calls the device once per `Tj`/`TJ`; MuPDF starts a "text object" per `BT … ET`, which
   feeds its indented-paragraph rule. Treating the whole page as one text object matches MuPDF best
-  (`PER_RUN=1` tries the other way; on an earlier full run it found 99.63 % of words against 99.66 %);
+  (starting one at every `Tj`/`TJ` found 99.63 % of words against 99.66 % on an earlier full run);
 - fill-and-stroke text arrives twice (fill, then stroke): the stroke is dropped, as MuPDF does;
 - a fill-and-stroke path arrives as a fill then a stroke: merged into `fs`, as PyMuPDF does;
 - hayro turns zero-area fills into a one-pixel stroke (pdf.js issue 4260): reported as the fill;
@@ -86,10 +102,8 @@ Checked and not needed upstream:
 
 ### In ebook-toolkit
 
-1. **A PDF layer behind a trait.** `etk_pdf::mu` is the only module that talks to MuPDF; move
-   `spike_hayro/src/hy.rs` next to it as the hayro implementation (text dict, drawings, image boxes,
-   renders, TOC, page boxes), behind a cargo feature. Block grouping, drawings, images, page boxes and the
-   TOC are done in the prototype (results above); the font cache should live across pages.
+1. **Whole-book comparison.** Convert the 100-PDF corpus with both engines and go through the `diff` and
+   `verify` differences (first sample above: drop caps and paragraph order).
 2. **Unassigned code points.** Some `ToUnicode` maps point to unassigned code points (one book maps
    every space to U+0E00). MuPDF reports them as they are; `lines_from_blocks` turns them into spaces,
    so nothing new is needed.
@@ -97,7 +111,8 @@ Checked and not needed upstream:
    only. No difference showed up in the corpus.
 4. **Ascender and descender** come from the font's `hhea`/`OS/2` tables through `skrifa`; bare CFF and
    Type 1 programs fall back to 0.8 / −0.2, as MuPDF does without FreeType metrics.
-5. **Spread splitting without lopdf.** Two options, both without lopdf:
+5. **Spread splitting without lopdf.** Spread books are split with MuPDF even under `ETK_PDF_ENGINE=hayro`
+   (`convert::split_spreads`), so MuPDF cannot be dropped yet. Two options, both without lopdf:
    - *virtual pages*: treat each half of a spread as its own page (a crop rectangle applied to text,
      drawings and renders). No PDF is written. Preferred, since the split PDF only ever feeds the
      converter.

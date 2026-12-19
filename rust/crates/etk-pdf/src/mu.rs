@@ -1015,3 +1015,31 @@ pub fn blank(samples: &[u8]) -> bool {
     let dark = sub.iter().filter(|&&v| v < 170).count();
     (dark as f64) < 20f64.max(sub.len() as f64 * 0.002)
 }
+
+/// `doc.get_toc()`
+pub fn get_toc(doc: &Document) -> Res<crate::pdf::Toc> {
+    fn walk(items: &[mupdf::Outline], lvl: i32, out: &mut Vec<(i32, String, i64)>) {
+        for o in items {
+            let title = if o.title.is_empty() {
+                " ".to_string()
+            } else {
+                o.title.clone()
+            };
+            let page = match (&o.uri, &o.dest) {
+                (Some(_), Some(d)) => d.loc.page_number as i64 + 1,
+                (Some(u), None) if !external(u) => 0,
+                _ => -1,
+            };
+            out.push((lvl, title, page));
+            walk(&o.down, lvl + 1, out);
+        }
+    }
+    let mut out = vec![];
+    walk(&doc.outlines()?, 1, &mut out);
+    Ok(out)
+}
+
+fn external(uri: &str) -> bool {
+    let c = std::ffi::CString::new(uri).unwrap_or_default();
+    unsafe { sys::fz_is_external_link(ctx(), c.as_ptr()) != 0 }
+}

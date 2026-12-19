@@ -1,15 +1,11 @@
 //! Prototype: can hayro (pure Rust, Apache/MIT) replace MuPDF (AGPL) in etk-pdf?
 //! For each PDF, runs both engines and compares what the converter reads: text lines
-//! (`etk_pdf::extract::page_lines` on MuPDF vs `lines_from_blocks` on hayro's blocks, see `hy.rs`), drawings,
-//! image boxes, page boxes and rotation, the TOC, and renders, with timings.
-//! usage: spike_hayro PDF...  (DBG=1 mismatched lines and TOCs, DRAWDBG=1 drawings, NORENDER=1 skips renders,
-//! PER_RUN=1 starts a "text object" at every Tj/TJ instead of only at the page start)
+//! (`etk_pdf::extract::page_lines` through `etk_pdf::pdf` on each engine), drawings, image boxes, page boxes and
+//! rotation, the TOC, and renders, with timings.
+//! usage: spike_hayro PDF...  (DBG=1 mismatched lines and TOCs, DRAWDBG=1 drawings, NORENDER=1 skips renders)
 //! Results on the 100-PDF corpus: docs/hayro.md.
-mod hy;
-
-use etk_pdf::mu::Rect;
-use hayro::hayro_interpret::{InterpreterCache, InterpreterSettings};
-use hayro::hayro_syntax::Pdf;
+use etk_pdf::pdf::Doc;
+use etk_pdf::types::Rect;
 use std::time::{Duration, Instant};
 
 /// How many of `a` have a partner in `b` (same key, boxes within 1 pt), each partner used once
@@ -126,28 +122,31 @@ impl Tot {
 }
 
 fn main() {
-    let per_run = std::env::var("PER_RUN").is_ok();
     let dbg = std::env::var("DBG").is_ok();
     let mut all = Tot::default();
     for path in std::env::args().skip(1) {
         let mut t = Tot::default();
-        let Ok(doc) = mupdf::Document::open(path.as_str()) else {
+        let Ok(doc) = Doc::open_mupdf(&path) else {
             continue;
         };
-        let data = std::fs::read(&path).unwrap();
-        let Ok(pdf) = Pdf::new(data) else {
-            println!("{path}: hayro cannot open");
-            continue;
+        let pdf = match Doc::open_hayro(&path) {
+            Ok(d) => d,
+            Err(e) => {
+                println!("{path}: {e}");
+                continue;
+            }
         };
-        let pages = pdf.pages();
-        let n = doc.page_count().unwrap() as usize;
-        if pages.len() != n {
-            println!("{path}: page count mu={n} hayro={}", pages.len());
+        let n = doc.page_count().unwrap();
+        if pdf.page_count().unwrap() != n {
+            println!(
+                "{path}: page count mu={n} hayro={}",
+                pdf.page_count().unwrap()
+            );
             continue;
         }
         t.docs = 1;
-        let mtoc = etk_pdf::convert::get_toc(&doc).unwrap_or_default();
-        let htoc = hy::toc(&pdf);
+        let mtoc = doc.toc().unwrap_or_default();
+        let htoc = pdf.toc().unwrap();
         t.toc_n = (!mtoc.is_empty()) as usize;
         t.toc_ok = (!mtoc.is_empty() && mtoc == htoc) as usize;
         if mtoc != htoc && dbg {
@@ -164,14 +163,12 @@ fn main() {
                 htoc.get(k)
             );
         }
-        let cache = InterpreterCache::new();
-        let rcache = hayro::RenderCache::new();
         let mut shown = 0;
         for pno in 0..n {
-            let page = doc.load_page(pno as i32).unwrap();
-            let hp = &pages[pno];
+            let page = doc.page(pno).unwrap();
+            let hp = pdf.page(pno).unwrap();
             t.pages += 1;
-            let (mb, hb) = (etk_pdf::mu::bound(&page), hy::bound(hp));
+            let (mb, hb) = (page.bound(), hp.bound());
             t.bound_ok += ((mb.x0 - hb.x0).abs() < 0.01
                 && (mb.y0 - hb.y0).abs() < 0.01
                 && (mb.x1 - hb.x1).abs() < 0.01
@@ -179,13 +176,12 @@ fn main() {
             if (mb.x1 - hb.x1).abs() >= 0.01 && dbg && shown < 3 {
                 eprintln!("p{pno} bound mu={mb:?} hy={hb:?}");
             }
-            t.rot_ok += (etk_pdf::mu::rotation(&page) == hy::rotation(hp)) as usize;
+            t.rot_ok += (page.rotation() == hp.rotation()) as usize;
             let t0 = Instant::now();
             let mu = etk_pdf::extract::page_lines(&page).unwrap();
             t.t_mu_text += t0.elapsed();
             let t0 = Instant::now();
-            let dev = hy::run(hp, &cache, per_run);
-            let hy = etk_pdf::extract::lines_from_blocks(hy::text_dict(&dev, true), hy::bound(hp));
+            let hy = etk_pdf::extract::page_lines(&hp).unwrap();
             t.t_hy_text += t0.elapsed();
             t.fffd += hy
                 .iter()
@@ -260,20 +256,23 @@ fn main() {
                         .map(|v| (v.is_empty(), v.iter().all(|&x| x as f64 > 0.92))),
                 )
             };
-            let md: Vec<_> = etk_pdf::mu::drawings(&page)
+            let md: Vec<_> = page
+                .drawings()
                 .unwrap_or_default()
                 .into_iter()
                 .map(|d| (key(d.kind, &d.fill), d.rect))
                 .collect();
-            let hd: Vec<_> = dev
-                .draws
+            let hd: Vec<_> = hp
+                .drawings()
+                .unwrap()
                 .iter()
                 .map(|d| (key(d.kind, &d.fill), d.rect))
                 .collect();
             t.draws_mu += md.len();
             t.draws_hy += hd.len();
             t.draws_ok += matched(&md, &hd);
-            let mi: Vec<((), Rect)> = etk_pdf::mu::image_bboxes(&page)
+            let mi: Vec<((), Rect)> = page
+                .image_bboxes()
                 .unwrap_or_else(|e| {
                     if dbg {
                         eprintln!("p{pno} image_bboxes: {e}");
@@ -283,7 +282,12 @@ fn main() {
                 .into_iter()
                 .map(|r| ((), r))
                 .collect();
-            let hi: Vec<((), Rect)> = dev.images.iter().map(|r| ((), *r)).collect();
+            let hi: Vec<((), Rect)> = hp
+                .image_bboxes()
+                .unwrap()
+                .into_iter()
+                .map(|r| ((), r))
+                .collect();
             t.imgs_mu += mi.len();
             t.imgs_hy += hi.len();
             t.imgs_ok += matched(&mi, &hi);
@@ -324,32 +328,21 @@ fn main() {
             }
             if pno % 10 == 0 && std::env::var("NORENDER").is_err() {
                 let t0 = Instant::now();
-                let pm = etk_pdf::mu::render(&page, [2.0, 0.0, 0.0, 2.0, 0.0, 0.0], None, false)
-                    .unwrap();
+                let m = [2.0, 0.0, 0.0, 2.0, 0.0, 0.0];
+                let pm = page.render(m, None, false).unwrap();
                 t.t_mu_render += t0.elapsed();
                 let t0 = Instant::now();
-                let ps = hayro::PixmapSettings {
-                    x_scale: 2.0,
-                    y_scale: 2.0,
-                    bg_color: hayro::vello_cpu::color::palette::css::WHITE,
-                };
-                let hpx = hayro::render(
-                    hp,
-                    &rcache,
-                    &InterpreterSettings::default(),
-                    &hayro::RenderSettings::default(),
-                    &ps,
-                );
+                let hpx = hp.render(m, None, false).unwrap();
                 t.t_hy_render += t0.elapsed();
                 let (mw, mh) = (pm.width() as usize, pm.height() as usize);
                 let (hw, hh) = (hpx.width() as usize, hpx.height() as usize);
-                let (s, hd) = (pm.samples(), hpx.data_as_u8_slice());
+                let (s, hd) = (pm.samples(), hpx.samples());
                 let (cw, ch) = (mw.min(hw), mh.min(hh));
                 let mut d = 0u64;
                 for y in 0..ch {
                     for x in 0..cw {
                         for k in 0..3 {
-                            d += (s[(y * mw + x) * 3 + k] as i64 - hd[(y * hw + x) * 4 + k] as i64)
+                            d += (s[(y * mw + x) * 3 + k] as i64 - hd[(y * hw + x) * 3 + k] as i64)
                                 .unsigned_abs();
                         }
                     }

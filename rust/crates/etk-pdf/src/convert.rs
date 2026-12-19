@@ -1,55 +1,32 @@
 //! High-level PDF -> EPUB conversion (port of `pdf/converter.py`).
 use crate::builder::Builder;
-use crate::mu::{self, Rect, Res, ctx, doc_ptr, page_ptr};
+use crate::mu::{self, ctx, doc_ptr, page_ptr};
+use crate::pdf::{Doc, Page};
 use crate::py::*;
+use crate::types::{Rect, Res};
 use crate::writer::write_epub;
 use mupdf::pdf::PdfDocument;
-use mupdf::{Document, Page};
 use mupdf_sys as sys;
 use std::collections::HashMap;
 
-/// [level, title, 1-based page (-1 when external or missing)]
-pub type Toc = Vec<(i32, String, i64)>;
+pub use crate::pdf::Toc;
 
 /// `doc.get_toc()`
-pub fn get_toc(doc: &Document) -> Res<Toc> {
-    fn walk(items: &[mupdf::Outline], lvl: i32, out: &mut Vec<(i32, String, i64)>) {
-        for o in items {
-            let title = if o.title.is_empty() {
-                " ".to_string()
-            } else {
-                o.title.clone()
-            };
-            let page = match (&o.uri, &o.dest) {
-                (Some(_), Some(d)) => d.loc.page_number as i64 + 1,
-                (Some(u), None) if !external(u) => 0,
-                _ => -1,
-            };
-            out.push((lvl, title, page));
-            walk(&o.down, lvl + 1, out);
-        }
-    }
-    let mut out = vec![];
-    walk(&doc.outlines()?, 1, &mut out);
-    Ok(out)
-}
-
-fn external(uri: &str) -> bool {
-    let c = std::ffi::CString::new(uri).unwrap_or_default();
-    unsafe { sys::fz_is_external_link(ctx(), c.as_ptr()) != 0 }
+pub fn get_toc(doc: &Doc) -> Res<Toc> {
+    doc.toc()
 }
 
 /// x of the gutter when a landscape page holds two book pages side by side, else None.
 /// The gutter must cross no line of text, so splitting never cuts a line; stray 1-2 character OCR specks are ignored.
 /// strict: both halves must hold text (used to recognise a spread document); else one side may be empty.
-pub fn spread_gutter(page: &Page, strict: bool) -> Res<Option<f64>> {
-    let pr = mu::bound(page);
+pub fn spread_gutter(page: &Page<'_>, strict: bool) -> Res<Option<f64>> {
+    let pr = page.bound();
     let (w, h) = (pr.width(), pr.height());
     if w < h * 1.15 {
         return Ok(None);
     }
     let mut lines = vec![];
-    for b in mu::text_dict(page, 0, false)? {
+    for b in page.text_dict(0, false)? {
         for l in b.lines {
             let t: String = l.spans.iter().map(|s| s.text.as_str()).collect();
             if len(strip(&t)) > 2 {
@@ -76,7 +53,7 @@ pub fn spread_gutter(page: &Page, strict: bool) -> Res<Option<f64>> {
     Ok(Some(x as f64))
 }
 
-fn page_obj(page: &Page) -> *mut sys::pdf_obj {
+fn page_obj(page: &mupdf::Page) -> *mut sys::pdf_obj {
     unsafe {
         let p = sys::pdf_page_from_fz_page(ctx(), page_ptr(page));
         if p.is_null() {
@@ -157,13 +134,15 @@ fn g(x: f64) -> f32 {
 
 /// A copy of PDF with two-page spreads split into single pages, and its remapped TOC; None when not a spread book.
 pub fn split_spreads(pdf: &str) -> Res<Option<(std::path::PathBuf, Toc)>> {
-    let src = Document::open(pdf)?;
+    // the split copy is written with MuPDF, whatever engine reads it
+    let srcdoc = Doc::open_mupdf(pdf)?;
+    let src = srcdoc.mupdf().unwrap();
     let n = src.page_count()?;
     let (mut gut, mut text_pages) = (vec![], 0);
     for pno in 0..n {
-        let p = src.load_page(pno)?;
+        let p = srcdoc.page(pno as usize)?;
         gut.push(spread_gutter(&p, true)?);
-        text_pages += !strip(&mu::plain_text(&p)?).is_empty() as usize;
+        text_pages += !strip(&p.plain_text()?).is_empty() as usize;
     }
     if (gut.iter().filter(|g| g.is_some()).count() as f64) < 3f64.max(0.3 * text_pages as f64) {
         return Ok(None);
@@ -171,7 +150,7 @@ pub fn split_spreads(pdf: &str) -> Res<Option<(std::path::PathBuf, Toc)>> {
     let out = PdfDocument::new();
     let (srcp, outp) = unsafe {
         (
-            sys::pdf_document_from_fz_document(ctx(), doc_ptr(&src)),
+            sys::pdf_document_from_fz_document(ctx(), doc_ptr(src)),
             sys::pdf_document_from_fz_document(ctx(), doc_ptr(&out)),
         )
     };
@@ -182,20 +161,20 @@ pub fn split_spreads(pdf: &str) -> Res<Option<(std::path::PathBuf, Toc)>> {
     let mut count = 0;
     for pno in 0..n {
         first.push(count);
-        let p = src.load_page(pno)?;
-        let pr = mu::bound(&p);
+        let p = srcdoc.page(pno as usize)?;
+        let pr = p.bound();
         let (w, h) = (pr.width(), pr.height());
         let gg = match gut[pno as usize] {
             Some(x) => Some(x),
             None => spread_gutter(&p, false)?,
         };
-        let obj = page_obj(&p);
+        let obj = page_obj(p.mupdf().unwrap());
         let cb = cropbox(obj);
         let mbr = mu::rect_from_fz(mediabox(obj));
         let off = (cb.x0 as f64, cb.y0 as f64);
         let mut clips = vec![];
         if let Some(g) = gg.filter(|&g| g != 0.0)
-            && mu::rotation(&p) == 0
+            && p.rotation() == 0
         {
             for r in [Rect::new(0.0, 0.0, g, h), Rect::new(g, 0.0, w, h)] {
                 clips.push(
@@ -238,7 +217,8 @@ pub fn split_spreads(pdf: &str) -> Res<Option<(std::path::PathBuf, Toc)>> {
             count += 1;
         }
     }
-    let toc = get_toc(&src)?
+    let toc = srcdoc
+        .toc()?
         .into_iter()
         .map(|(lvl, t, pg)| {
             (
@@ -314,8 +294,8 @@ fn convert_doc(
     author: &str,
     lang: &str,
 ) -> Res<Stats> {
-    let doc = Document::open(pdf)?;
-    let n = doc.page_count()? as usize;
+    let doc = Doc::open(pdf)?;
+    let n = doc.page_count()?;
     let mut b = Builder::new(&doc, lang);
     b.analyse()?;
     let toc = match toc {
@@ -344,13 +324,10 @@ fn convert_doc(
         toc_pages = (0..n).step_by(25).map(|p| (p, None)).collect();
     }
     let chapters = b.build(&toc_pages, Some(pdf))?;
-    let p0 = doc.load_page(0)?;
-    let cover = mu::png(&mu::render(
-        &p0,
-        [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
-        None,
-        true,
-    )?)?;
+    let cover = doc
+        .page(0)?
+        .render([2.0, 0.0, 0.0, 2.0, 0.0, 0.0], None, true)?
+        .png()?;
     write_epub(out, title, author, lang, &chapters, &b.images, &cover)?;
     let words = chapters
         .iter()

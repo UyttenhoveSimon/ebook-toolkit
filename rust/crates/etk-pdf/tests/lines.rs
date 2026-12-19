@@ -20,14 +20,14 @@ fn json(name: &str) -> serde_json::Value {
 #[test]
 fn page_lines_like_python() {
     for c in json("lines.json").as_array().unwrap() {
-        let doc = mupdf::Document::open(
+        let doc = etk_pdf::pdf::Doc::open_mupdf(
             fixtures()
                 .join(c["pdf"].as_str().unwrap())
                 .to_str()
                 .unwrap(),
         )
         .unwrap();
-        let page = doc.load_page(c["page"].as_i64().unwrap() as i32).unwrap();
+        let page = doc.page(c["page"].as_i64().unwrap() as usize).unwrap();
         let got: Vec<(String, bool)> = page_lines(&page)
             .unwrap()
             .into_iter()
@@ -144,7 +144,13 @@ fn helpers() {
 
 #[test]
 fn builder_units() {
-    let doc = mupdf::pdf::PdfDocument::new();
+    let doc = etk_pdf::pdf::Doc::open_mupdf(
+        fixtures()
+            .join(json("lines.json")[0]["pdf"].as_str().unwrap())
+            .to_str()
+            .unwrap(),
+    )
+    .unwrap();
     let mut b = Builder::new(&doc, "en");
     b.body = 10.0;
     let l = |t: &str, size: f64, bold: bool| PLine {

@@ -2,8 +2,8 @@
 //! (port of `pdf/extract.py`).
 use crate::constants::{CTRL, SYMFONT, ligs};
 use crate::mu::{self, Rect, Res, TEXT_PRESERVE_IMAGES, TEXTFLAGS_DICT};
+use crate::pdf::Page;
 use crate::py::{self, *};
-use mupdf::Page;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
@@ -216,9 +216,9 @@ fn family(font: &str) -> String {
 }
 
 /// Return text lines with geometry and font info.
-pub fn page_lines(page: &Page) -> Res<Vec<PLine>> {
-    let rect = mu::bound(page);
-    let blocks = mu::text_dict(page, TEXTFLAGS_DICT & !TEXT_PRESERVE_IMAGES, true)?;
+pub fn page_lines(page: &Page<'_>) -> Res<Vec<PLine>> {
+    let rect = page.bound();
+    let blocks = page.text_dict(TEXTFLAGS_DICT & !TEXT_PRESERVE_IMAGES, true)?;
     Ok(lines_from_blocks(blocks, rect))
 }
 
