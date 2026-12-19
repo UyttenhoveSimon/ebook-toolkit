@@ -9,6 +9,7 @@
 //! - `{"regex": "…", "replace": "…", "count": n}`: Python-style regex replacement inside text nodes;
 //! - `{"retag": "pre", "to": "p", "count": n}`: rename blocks;
 //! - `{"drop": "sub", "text": "z", "count": n}`: remove inline elements with that tag and text;
+//!   `{"drop": "div", "src": "i0026.png", "count": n}` removes the elements showing that image instead;
 //! - `{"join": "start of block", "sep": " ", "count": n}`: merge each block whose letters start with those
 //!   of the key into the previous block (a paragraph cut by a page break);
 //! - `{"trim": "start of block", "count": n}`: remove the stray dots and spaces before the text of each block
@@ -154,6 +155,17 @@ fn is_block(d: &Doc, id: usize) -> bool {
 /// a block element (p, li, ...) without block children
 fn leaf_block(d: &Doc, id: usize) -> bool {
     is_block(d, id) && !d.nodes[id].children.iter().any(|&c| is_block(d, c))
+}
+
+/// whether an element is or holds an image whose file name (or path tail) is `src`
+fn shows_image(d: &Doc, id: usize, src: &str) -> bool {
+    d.iter(id).into_iter().any(|e| {
+        d.is_element(e)
+            && matches!(d.localname(e), "img" | "image")
+            && d.attrs(e).iter().any(|(k, v)| {
+                (k == "src" || k.ends_with("href")) && (v == src || v.ends_with(&format!("/{src}")))
+            })
+    })
 }
 
 /// a leaf block with no text and nothing visible in it (no image, svg or object)
@@ -368,8 +380,15 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
         let mut drop_list: Vec<usize> = Vec::new();
         for (k, c) in drops.iter().enumerate() {
             let (tag, text) = (str_of(c, "drop"), str_of(c, "text"));
+            let src = c.get("src").and_then(Value::as_str);
             for el in d.iter(root) {
-                if d.is_element(el) && d.localname(el) == tag && norm(&d.itertext(el)) == norm(text)
+                if d.is_element(el)
+                    && d.nodes[el].parent.is_some()
+                    && d.localname(el) == tag
+                    && match src {
+                        Some(s) => shows_image(&d, el, s),
+                        None => norm(&d.itertext(el)) == norm(text),
+                    }
                 {
                     let parent = d
                         .parent(el)
@@ -394,7 +413,7 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
                     d.remove(el);
                     dhits[k] += 1;
                     changed = true;
-                    log.push(format!("DROP\t{tag}:{text}\t"));
+                    log.push(format!("DROP\t{tag}:{}\t", src.unwrap_or(text)));
                 }
             }
         }
@@ -642,7 +661,7 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
             problems.push(format!(
                 "drop {}:{}: {h} hits, expected {}",
                 str_of(c, "drop"),
-                pyre::repr(str_of(c, "text")),
+                pyre::repr(c.get("src").and_then(Value::as_str).unwrap_or(str_of(c, "text"))),
                 count_of(c)
             ));
         }

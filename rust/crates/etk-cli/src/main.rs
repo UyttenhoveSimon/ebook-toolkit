@@ -29,6 +29,7 @@ enum Cmd {
     ///   {"regex": "...", "replace": "..."}       regex replacement inside text nodes
     ///   {"retag": "pre", "to": "p"}              rename blocks
     ///   {"drop": "sub", "text": "z"}             remove inline elements
+    ///   {"drop": "div", "src": "i0026.png"}      remove the elements showing that image
     ///   {"join": "start of block", "sep": " "}   merge a block into the previous one
     ///   {"trim": "start of block"}               remove stray dots before a block's text
     #[command(verbatim_doc_comment)]

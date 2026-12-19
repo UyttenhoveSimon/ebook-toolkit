@@ -200,6 +200,20 @@ fn join_paragraph_cut_by_page_break() {
 }
 
 #[test]
+fn drop_figure_by_image_file() {
+    let d = tempfile::tempdir().unwrap();
+    let body = "<p>a</p><div class=\"fig\"><img src=\"../images/i0026.png\" alt=\"\"/></div><div class=\"fig\"><img src=\"../images/i0027.png\" alt=\"\"/></div><p>b</p>";
+    let (_, out) = run(&d, body, json!([{"drop": "div", "src": "i0026.png", "count": 1}])).unwrap();
+    let x = member(&out, "OEBPS/a.xhtml");
+    assert!(!x.contains("i0026") && x.contains("i0027"), "{x}");
+    assert!(
+        run(&d, body, json!([{"drop": "div", "src": "0026.png", "count": 1}]))
+            .unwrap_err()
+            .contains("drop div:'0026.png': 0 hits, expected 1")
+    );
+}
+
+#[test]
 fn join_skips_blank_spacer_blocks() {
     let d = tempfile::tempdir().unwrap();
     let body = "<p>one that can combine</p><p/><p><b> </b></p><p><img src=\"x.png\"/></p><p>solid strategies</p><p/><p>style.</p>";
