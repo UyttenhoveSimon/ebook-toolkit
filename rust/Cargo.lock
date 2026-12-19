@@ -763,7 +763,6 @@ dependencies = [
  "etk-core",
  "etk-epub",
  "etk-pdf",
- "mupdf",
  "regex",
  "serde_json",
  "zip",
@@ -1066,7 +1065,7 @@ dependencies = [
 [[package]]
 name = "hayro"
 version = "0.10.0"
-source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#4f4049ec72ba14b5db01e0e4a04ce0c890fba5e1"
+source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#afbbfbe89fe1fd2e71ae9f6b25a4a8c633f6a8ab"
 dependencies = [
  "ab_glyph_rasterizer",
  "bytemuck",
@@ -1081,12 +1080,12 @@ dependencies = [
 [[package]]
 name = "hayro-ccitt"
 version = "0.6.0"
-source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#4f4049ec72ba14b5db01e0e4a04ce0c890fba5e1"
+source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#afbbfbe89fe1fd2e71ae9f6b25a4a8c633f6a8ab"
 
 [[package]]
 name = "hayro-cmap"
 version = "0.1.2"
-source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#4f4049ec72ba14b5db01e0e4a04ce0c890fba5e1"
+source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#afbbfbe89fe1fd2e71ae9f6b25a4a8c633f6a8ab"
 dependencies = [
  "brotli 8.0.4",
  "hayro-postscript",
@@ -1095,7 +1094,7 @@ dependencies = [
 [[package]]
 name = "hayro-font"
 version = "0.6.0"
-source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#4f4049ec72ba14b5db01e0e4a04ce0c890fba5e1"
+source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#afbbfbe89fe1fd2e71ae9f6b25a4a8c633f6a8ab"
 dependencies = [
  "bitflags",
  "hayro-cmap",
@@ -1110,7 +1109,7 @@ dependencies = [
 [[package]]
 name = "hayro-interpret"
 version = "0.10.0"
-source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#4f4049ec72ba14b5db01e0e4a04ce0c890fba5e1"
+source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#afbbfbe89fe1fd2e71ae9f6b25a4a8c633f6a8ab"
 dependencies = [
  "bitflags",
  "hayro-cmap",
@@ -1127,7 +1126,7 @@ dependencies = [
 [[package]]
 name = "hayro-jbig2"
 version = "0.5.0"
-source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#4f4049ec72ba14b5db01e0e4a04ce0c890fba5e1"
+source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#afbbfbe89fe1fd2e71ae9f6b25a4a8c633f6a8ab"
 dependencies = [
  "fearless_simd",
  "hayro-ccitt",
@@ -1136,7 +1135,7 @@ dependencies = [
 [[package]]
 name = "hayro-jpeg2000"
 version = "0.6.0"
-source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#4f4049ec72ba14b5db01e0e4a04ce0c890fba5e1"
+source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#afbbfbe89fe1fd2e71ae9f6b25a4a8c633f6a8ab"
 dependencies = [
  "fearless_simd",
 ]
@@ -1144,12 +1143,12 @@ dependencies = [
 [[package]]
 name = "hayro-postscript"
 version = "0.2.0"
-source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#4f4049ec72ba14b5db01e0e4a04ce0c890fba5e1"
+source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#afbbfbe89fe1fd2e71ae9f6b25a4a8c633f6a8ab"
 
 [[package]]
 name = "hayro-syntax"
 version = "0.10.0"
-source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#4f4049ec72ba14b5db01e0e4a04ce0c890fba5e1"
+source = "git+https://github.com/UyttenhoveSimon/hayro?branch=font-info-0.10#afbbfbe89fe1fd2e71ae9f6b25a4a8c633f6a8ab"
 dependencies = [
  "hayro-ccitt",
  "hayro-jbig2",

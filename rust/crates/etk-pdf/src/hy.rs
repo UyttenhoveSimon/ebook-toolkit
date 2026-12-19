@@ -12,7 +12,7 @@ use hayro::hayro_interpret::{
 use hayro::hayro_syntax::Pdf;
 use hayro::hayro_syntax::object::{Array, Dict, Name, ObjRef, Object};
 use hayro::hayro_syntax::page::{Page, Rotation};
-use hayro::kurbo::{Affine, BezPath, PathEl, Point, Vec2};
+use hayro::kurbo::{Affine, BezPath, PathEl, Point, Shape, Vec2};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -98,6 +98,8 @@ pub struct PageDev {
     last_run: Option<(usize, (i64, i64), u32)>,
     pub(crate) fonts: Fonts,
     clip: Rect,
+    clips: Vec<Rect>,
+    last_clipped: bool,
     pub per_run_obj: bool,
     /// marked-content stack: the ActualText still to place, for spans that carry one
     actual: Vec<Option<Vec<u32>>>,
@@ -143,7 +145,120 @@ fn may_add_space(c: u32) -> bool {
     c != 0x20 && (c < 0x700 || (0x2000..=0x20cf).contains(&c))
 }
 
+/// FreeType's ascender and descender of a bare CFF program: the `FontBBox` of its Top DICT, rounded, over the
+/// units per em of its `FontMatrix`
+fn cff_ascent_descent(d: &[u8]) -> Option<(f64, f64)> {
+    let u16at = |o: usize| Some(u16::from_be_bytes([*d.get(o)?, *d.get(o + 1)?]) as usize);
+    // INDEX: count, offSize, offsets; returns (first item, end)
+    let index = |o: usize| -> Option<(std::ops::Range<usize>, usize)> {
+        let n = u16at(o)?;
+        if n == 0 {
+            return Some((o + 2..o + 2, o + 2));
+        }
+        let os = *d.get(o + 2)? as usize;
+        let off = |i: usize| -> Option<usize> {
+            let b = d.get(o + 3 + i * os..o + 3 + (i + 1) * os)?;
+            Some(b.iter().fold(0usize, |a, &x| a << 8 | x as usize))
+        };
+        let base = o + 3 + (n + 1) * os - 1;
+        Some((base + off(0)?..base + off(1)?, base + off(n)?))
+    };
+    if d.first() != Some(&1) {
+        return None;
+    }
+    let (_, o) = index(*d.get(2)? as usize)?;
+    let (top, _) = index(o)?;
+    let t = d.get(top)?;
+    let (mut st, mut i): (Vec<f64>, usize) = (vec![], 0);
+    let (mut bbox, mut scale) = (None, 0.001);
+    while i < t.len() {
+        let v = t[i];
+        match v {
+            0..=21 => {
+                let op = if v == 12 {
+                    i += 1;
+                    1200 + *t.get(i)? as u32
+                } else {
+                    v as u32
+                };
+                i += 1;
+                match op {
+                    5 if st.len() >= 4 => bbox = Some((st[1], st[3])),
+                    1207 if st.len() >= 4 && st[3] != 0.0 => scale = st[3],
+                    _ => {}
+                }
+                st.clear();
+            }
+            28 => {
+                st.push(i16::from_be_bytes([*t.get(i + 1)?, *t.get(i + 2)?]) as f64);
+                i += 3;
+            }
+            29 => {
+                st.push(i32::from_be_bytes(t.get(i + 1..i + 5)?.try_into().ok()?) as f64);
+                i += 5;
+            }
+            30 => {
+                let mut num = String::new();
+                i += 1;
+                'n: loop {
+                    let b = *t.get(i)?;
+                    i += 1;
+                    for nib in [b >> 4, b & 15] {
+                        match nib {
+                            0..=9 => num.push((b'0' + nib) as char),
+                            10 => num.push('.'),
+                            11 => num.push('E'),
+                            12 => num.push_str("E-"),
+                            14 => num.push('-'),
+                            15 => break 'n,
+                            _ => {}
+                        }
+                    }
+                }
+                st.push(num.parse().unwrap_or(0.0));
+            }
+            32..=246 => {
+                st.push(v as f64 - 139.0);
+                i += 1;
+            }
+            247..=250 => {
+                st.push((v as f64 - 247.0) * 256.0 + *t.get(i + 1)? as f64 + 108.0);
+                i += 2;
+            }
+            251..=254 => {
+                st.push(-(v as f64 - 251.0) * 256.0 - *t.get(i + 1)? as f64 - 108.0);
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+    let (y0, y1) = bbox?;
+    let upem = (1.0 / scale).round();
+    Some((y1.round() / upem, y0.round() / upem))
+}
+
+/// A TrueType program (FreeType's TrueType driver: an sfnt with `glyf` outlines)
+fn is_truetype(data: &[u8]) -> bool {
+    use skrifa::raw::TableProvider;
+    skrifa::FontRef::new(data).is_ok_and(|f| f.glyf().is_ok())
+}
+
+/// fz_new_font_from_buffer: FreeType's ascender and descender over the units per em, 0.8 / -0.2 when untrustworthy
 fn ascent_descent(data: &[u8]) -> Option<(f64, f64)> {
+    let (a, d) = program_ascent_descent(data)?;
+    let a = if a <= 0.0 || a > 8.0 { 0.8 } else { a };
+    let d = if !(-2.0..=2.0).contains(&d) {
+        -0.2
+    } else {
+        -d.abs()
+    };
+    Some((a, d))
+}
+
+fn program_ascent_descent(data: &[u8]) -> Option<(f64, f64)> {
+    if let Some(m) = cff_ascent_descent(data) {
+        return Some(m);
+    }
     use skrifa::MetadataProvider;
     let f = skrifa::FontRef::new(data).ok()?;
     let m = f.metrics(
@@ -155,6 +270,41 @@ fn ascent_descent(data: &[u8]) -> Option<(f64, f64)> {
         return None;
     }
     Some((m.ascent as f64 / upem, m.descent as f64 / upem))
+}
+
+/// Ascender and descender MuPDF gets from FreeType for a font without a program: those of the URW font it
+/// substitutes (`FontBBox` of `resources/fonts/urw/*.cff`), picked by name, then by flags as
+/// `pdf_load_substitute_font` does
+fn substitute_metrics(name: &str, mono: bool, serif: bool, bold: bool, italic: bool) -> (f64, f64) {
+    let n = name.to_ascii_lowercase();
+    let (mono, serif) = if n.contains("courier") {
+        (true, false)
+    } else if n.contains("times") {
+        (false, true)
+    } else if n.contains("helvetica") || n.contains("arial") {
+        (false, false)
+    } else if n.contains("symbol") {
+        return (1.010, -0.293);
+    } else if n.contains("dingbats") {
+        return (0.819, -0.144);
+    } else {
+        (mono, serif)
+    };
+    let (a, d) = match (mono, serif, bold, italic) {
+        (true, _, false, false) => (932, -317),
+        (true, _, false, true) => (920, -317),
+        (true, _, true, false) => (1007, -393),
+        (true, _, true, true) => (997, -393),
+        (false, true, false, false) => (1053, -281),
+        (false, true, false, true) => (951, -270),
+        (false, true, true, false) => (1044, -341),
+        (false, true, true, true) => (972, -324),
+        (false, false, false, false) => (1075, -299),
+        (false, false, false, true) => (1070, -284),
+        (false, false, true, false) => (1070, -307),
+        (false, false, true, true) => (1073, -309),
+    };
+    (a as f64 / 1000.0, d as f64 / 1000.0)
 }
 
 fn rgba(p: &Paint<'_>) -> (u32, Option<Vec<f32>>) {
@@ -185,16 +335,40 @@ impl PageDev {
         self.fonts
             .entry(key)
             .or_insert_with(|| {
-                let (asc, dsc) = fd
-                    .as_ref()
-                    .and_then(|fd| ascent_descent(fd.data.as_ref().as_ref()))
-                    .filter(|(a, d)| *a != 0.0 || *d != 0.0)
-                    .unwrap_or((0.8, -0.2));
+                let bold = fi.weight.is_some_and(|w| w >= 600);
+                let name = fi.postscript_name.as_deref().unwrap_or("");
+                let data = fd.as_ref().map(|fd| fd.data.as_ref().as_ref());
+                let (asc, dsc) = if fi.ascent.is_some() || fi.descent.is_some() {
+                    // pdf_load_font_descriptor: the descriptor wins over the program, which only counts for
+                    // TrueType; untrustworthy values give 0.8 / -0.2
+                    let (a, d) = data
+                        .filter(|d| is_truetype(d))
+                        .and_then(ascent_descent)
+                        .map_or((800.0, -200.0), |(a, d)| (a * 1000.0, d * 1000.0));
+                    let a = fi.ascent.map_or(a, |v| v as f64);
+                    let d = fi.descent.map_or(d, |v| -(v as f64).abs());
+                    if a <= 0.0 || a > 8000.0 || d < -2000.0 {
+                        (0.8, -0.2)
+                    } else {
+                        (a / 1000.0, d / 1000.0)
+                    }
+                } else {
+                    match data {
+                        Some(d) => ascent_descent(d).unwrap_or((0.8, -0.2)),
+                        None => substitute_metrics(
+                            name,
+                            fi.is_monospace,
+                            fi.is_serif,
+                            bold,
+                            fi.is_italic,
+                        ),
+                    }
+                };
                 Rc::new(FontInfo {
                     italic: fi.is_italic,
                     serif: fi.is_serif,
                     mono: fi.is_monospace,
-                    bold: fi.weight.is_some_and(|w| w >= 600),
+                    bold,
                     asc,
                     dsc,
                     name: fi.postscript_name.unwrap_or_default(),
@@ -256,6 +430,10 @@ impl PageDev {
 
     /// flush_actualtext: a character without glyph at the pen, in the last font
     fn flush_char(&mut self, c: u32) {
+        // nothing after a clipped glyph (dev->last.clipped)
+        if self.last_clipped {
+            return;
+        }
         let Some((trm, font, argb, mode)) = self.last.clone() else {
             return;
         };
@@ -300,25 +478,29 @@ impl PageDev {
         }
         let (mut new_para, mut new_line, mut add_space) = (false, true, 0);
         match cur_dir {
-            Some(ld) if ndir.dot(ld) >= 0.999 => {
-                let dist = (p - self.lag_pen).hypot() / size;
-                if dist < FAKE_BOLD_MAX_DIST && c == self.lastchar {
+            Some(ld) if (ndir.x as f32 * ld.x as f32 + ndir.y as f32 * ld.y as f32) >= 0.999f32 => {
+                // in float, as MuPDF: thresholds are often hit exactly
+                let f = |x: f64| x as f32;
+                let (nx, ny, sz) = (f(ndir.x), f(ndir.y), f(size));
+                let dist = (f(p.x) - f(self.lag_pen.x)).hypot(f(p.y) - f(self.lag_pen.y)) / sz;
+                if dist < FAKE_BOLD_MAX_DIST as f32 && c == self.lastchar {
                     return;
                 }
-                let delta = p - self.pen;
-                let spacing = ndir.dot(delta) / size;
-                let base_offset = (-ndir.y * delta.x + ndir.x * delta.y) / size;
-                if base_offset.abs() < BASE_MAX_DIST {
-                    if spacing.abs() < SPACE_DIST || (spacing < 0.0 && spacing > -SPACE_MAX_DIST) {
+                let (dx, dy) = (f(p.x) - f(self.pen.x), f(p.y) - f(self.pen.y));
+                let spacing = (nx * dx + ny * dy) / sz;
+                let base_offset = (-ny * dx + nx * dy) / sz;
+                let (space, space_max) = (SPACE_DIST as f32, SPACE_MAX_DIST as f32);
+                if base_offset.abs() < BASE_MAX_DIST as f32 {
+                    if spacing.abs() < space || (spacing < 0.0 && spacing > -space_max) {
                         new_line = false;
-                    } else if spacing > 0.0 && spacing < SPACE_MAX_DIST {
+                    } else if spacing > 0.0 && spacing < space_max {
                         if may_add_space(self.lastchar) {
-                            add_space = 1 + (spacing > SPACE_DIST * 2.0) as u8;
+                            add_space = 1 + (spacing > space * 2.0) as u8;
                         }
                         new_line = false;
                     }
-                } else if base_offset.abs() <= PARAGRAPH_DIST {
-                    if self.new_obj && (p.x - self.start.x) > 0.5 && !self.maybe_bullet {
+                } else if base_offset.abs() <= PARAGRAPH_DIST as f32 {
+                    if self.new_obj && (f(p.x) - f(self.start.x)) > 0.5 && !self.maybe_bullet {
                         new_para = true;
                     }
                 } else {
@@ -454,7 +636,12 @@ impl<'a> Device<'a> for PageDev {
             pts,
         });
     }
-    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_clip_path(&mut self, clip: &ClipPath) {
+        // MuPDF drops glyphs outside the current clip (FZ_STEXT_CLIP); its box is enough for that
+        let b = clip.path.bounding_box();
+        self.clips.push(self.clip);
+        self.clip = self.clip.intersect(&Rect::new(b.x0, b.y0, b.x1, b.y1));
+    }
     fn push_transparency_group(
         &mut self,
         _: f32,
@@ -506,8 +693,24 @@ impl<'a> Device<'a> for PageDev {
             let size = trm.determinant().abs().sqrt();
             let c = &self.clip;
             if e + size < c.x0 || e - size > c.x1 || f + size < c.y0 || f - size > c.y1 {
+                self.last_clipped = true;
                 continue;
             }
+            // near the edge: MuPDF tests the glyph's own box
+            if (e - size < c.x0 || e + size > c.x1 || f - size < c.y0 || f + size > c.y1)
+                && let Glyph::Outline(o) = &**g
+            {
+                let ob = o.outline().bounding_box();
+                if ob.area() > 0.0 {
+                    let b = (props.transform * g.transform()).transform_rect_bbox(ob);
+                    // fz_glyph_entirely_outside_box: touching is outside
+                    if b.x1 <= c.x0 || b.x0 >= c.x1 || b.y1 <= c.y0 || b.y0 >= c.y1 {
+                        self.last_clipped = true;
+                        continue;
+                    }
+                }
+            }
+            self.last_clipped = false;
             // TEXT_USE_CID_FOR_UNKNOWN_UNICODE
             let s: Vec<u32> = match g.as_unicode() {
                 // WinAnsi 0xAD is a soft hyphen by the spec; MuPDF reads it as a hyphen
@@ -584,6 +787,19 @@ impl<'a> Device<'a> for PageDev {
                     .map(|c| c as u32)
                     .collect()
             });
+        // fz_stext_begin_metatext: an enclosing actual text is sent now, and the next one only follows
+        // characters drawn inside it
+        if t.is_some() {
+            if let Some(i) = self.actual.iter().rposition(|a| a.is_some()) {
+                let rest = self.actual[i].replace(vec![]).unwrap_or_default();
+                if self.last.is_some() {
+                    for c in rest {
+                        self.flush_char(c);
+                    }
+                }
+            }
+            self.last = None;
+        }
         self.actual.push(t);
     }
     fn end_marked_content(&mut self) {
@@ -613,7 +829,11 @@ impl<'a> Device<'a> for PageDev {
             y1 as f32 as f64,
         ));
     }
-    fn pop_clip(&mut self) {}
+    fn pop_clip(&mut self) {
+        if let Some(c) = self.clips.pop() {
+            self.clip = c;
+        }
+    }
     fn pop_transparency_group(&mut self) {}
 }
 
@@ -654,6 +874,8 @@ pub fn run<'a>(
         last_run: None,
         fonts,
         clip: Rect::new(0.0, 0.0, w as f64, h as f64),
+        clips: vec![],
+        last_clipped: false,
         per_run_obj,
         actual: vec![],
         last: None,
@@ -718,15 +940,34 @@ fn char_bbox(dir: Vec2, c: &Ch) -> Rect {
     }
     let ad = asc - dsc;
     let (asc, dsc) = (asc / ad * c.size, dsc / ad * c.size);
-    let w = (c.lr - c.ll).hypot().max((c.ur - c.ul).hypot());
-    let o = c.origin;
-    // axis-aligned case, the only one the converter cares about
-    let (x0, x1) = (o.x.min(o.x + dir.x * w), o.x.max(o.x + dir.x * w));
-    let (y0, y1) = if dir.x.abs() >= dir.y.abs() {
-        (o.y - asc, o.y - dsc)
-    } else {
-        (o.y.min(o.y + dir.y * w), o.y.max(o.y + dir.y * w))
+    // into the line's frame, origin at the character, set the heights, and back
+    let (cs, sn) = (dir.x, dir.y);
+    let d = if cs == -1.0 { 1.0 } else { cs };
+    let tf = |p: Vec2, a: f64, b: f64, cc: f64, dd: f64| {
+        Vec2::new(p.x * a + p.y * cc, p.x * b + p.y * dd)
     };
+    let o = c.origin.to_vec2();
+    let [mut ll, mut ul, mut lr, mut ur] =
+        [c.ll, c.ul, c.lr, c.ur].map(|p| tf(p.to_vec2() - o, cs, -sn, sn, d));
+    let (top, bottom) = if cs == 1.0 && ul.y > 0.0 {
+        (asc, dsc)
+    } else {
+        (-asc, -dsc)
+    };
+    (ul.y, ur.y, ll.y, lr.y) = (top, top, bottom, bottom);
+    if ll.x < 0.0 {
+        ll.x = 0.0;
+        ul.x = 0.0;
+    }
+    let q = [ll, ul, lr, ur].map(|p| tf(p, cs, sn, -sn, d) + o);
+    let (x0, x1) = (
+        q.iter().map(|p| p.x).fold(f64::MAX, f64::min),
+        q.iter().map(|p| p.x).fold(f64::MIN, f64::max),
+    );
+    let (y0, y1) = (
+        q.iter().map(|p| p.y).fold(f64::MAX, f64::min),
+        q.iter().map(|p| p.y).fold(f64::MIN, f64::max),
+    );
     fr(x0, y0, x1, y1)
 }
 
