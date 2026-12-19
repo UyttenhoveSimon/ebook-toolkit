@@ -1,4 +1,7 @@
 //! EPUB reading and checking.
+// MuPDF renders SVG images in place of resvg with the `mupdf` feature
+#[cfg(feature = "mupdf")]
+use resvg as _;
 pub mod analyze;
 pub mod check;
 pub mod correct;

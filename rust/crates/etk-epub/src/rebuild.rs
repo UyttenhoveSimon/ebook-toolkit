@@ -668,7 +668,51 @@ fn jpeg_complete(raw: &[u8]) -> bool {
     sos.is_some_and(|i| raw[i..].windows(2).any(|w| w == b"\xff\xd9"))
 }
 
+/// An SVG image as PNG, white background, the long side at least 1200 px (as 2.x did with MuPDF)
+#[cfg(not(feature = "mupdf"))]
+fn render_svg(raw: &[u8]) -> Option<Vec<u8>> {
+    use resvg::{tiny_skia, usvg};
+    static FONTS: std::sync::LazyLock<usvg::FontdbResolver> =
+        std::sync::LazyLock::new(usvg::FontdbResolver::system);
+    let resolvers = usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            // an EPUB's SVG must not read local files
+            resolve_string: Box::new(|_, _, _| None),
+            ..Default::default()
+        },
+        font: &*FONTS,
+    };
+    let tree = usvg::Tree::from_data(raw, &usvg::Options::default(), &resolvers).ok()?;
+    let (w, h) = (tree.size().width(), tree.size().height());
+    let zoom = (1200.0 / w.max(h).max(1.0)).max(1.0);
+    // fz_round_rect
+    let (pw, ph) = (
+        (w * zoom - 0.001).ceil() as u32,
+        (h * zoom - 0.001).ceil() as u32,
+    );
+    let mut pix = tiny_skia::Pixmap::new(pw.max(1), ph.max(1))?;
+    pix.fill(tiny_skia::Color::WHITE);
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(zoom, zoom),
+        &mut pix.as_mut(),
+    );
+    // opaque on white: drop the alpha channel
+    let rgb: Vec<u8> = pix
+        .data()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let im = image::RgbImage::from_raw(pix.width(), pix.height(), rgb)?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    im.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 /// PyMuPDF: `pg.get_pixmap(matrix=Matrix(zoom, zoom), alpha=False).tobytes("png")` with the long side >= 1200 px
+#[cfg(feature = "mupdf")]
 fn render_svg(raw: &[u8]) -> Option<Vec<u8>> {
     use mupdf::{Colorspace, Document, ImageFormat, Matrix};
     let doc = Document::from_bytes(raw, "svg").ok()?;
@@ -2052,4 +2096,20 @@ pub fn rebuild(src: &str, dst: &str, meta: Option<&Value>) -> Res<String> {
         assets.fonts.len(),
         toc.len()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn render_svg_scales_to_1200_on_white() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+            <rect x="100" y="0" width="100" height="100" fill="#ff0000"/>
+            <image href="/etc/hosts" width="10" height="10"/>
+            <text x="10" y="50" font-size="20">Hi</text></svg>"##;
+        let png = super::render_svg(svg).unwrap();
+        let im = image::load_from_memory(&png).unwrap().to_rgb8();
+        assert_eq!(im.dimensions(), (1200, 600));
+        assert_eq!(im.get_pixel(1100, 300).0, [255, 0, 0]);
+        assert_eq!(im.get_pixel(5, 5).0, [255, 255, 255]);
+    }
 }

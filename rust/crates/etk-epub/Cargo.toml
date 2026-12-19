@@ -12,7 +12,7 @@ html5ever = "0.40.1"
 htmlize = { version = "1.1.0", features = ["unescape"] }
 image = "0.25.10"
 markup5ever_rcdom = "0.40.1"
-mupdf = { version = "0.8.0", default-features = false, features = ["base14-fonts", "img", "svg"] }
+mupdf = { version = "0.8.0", default-features = false, features = ["base14-fonts", "img", "svg"], optional = true }
 percent-encoding = "2.3.2"
 regex = "1.13.2"
 serde_json = "1.0.157"
@@ -20,6 +20,12 @@ tempfile = "3.27.0"
 unicode-normalization = "0.1.26"
 uuid = { version = "1.29.3", features = ["v5"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+resvg = { version = "0.51.0", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+
+[features]
+# render SVG images with MuPDF (AGPL-3.0), as 2.x did, instead of resvg
+mupdf = ["dep:mupdf"]
 
 [dev-dependencies]
 regex = "1.13.2"
