@@ -1,12 +1,13 @@
 //! page_lines / split_spreads goldens captured from ebook-toolkit 1.1 (Python) and its PDF unit tests, now frozen.
 use etk_pdf::builder::{Builder, headlike};
 use etk_pdf::extract::{
-    PLine, merge_baseline, merge_dropcaps, new_id, norm_key, order_columns, page_lines,
-    strip_leader,
+    PLine, merge_baseline, merge_dropcaps, new_id, norm_key, order_columns, strip_leader,
 };
 use etk_pdf::layout::{merge_rects, table_regions};
-use etk_pdf::mu::{self, Rect};
+#[cfg(feature = "mupdf")]
+use etk_pdf::mu;
 use etk_pdf::text::wordy;
+use etk_pdf::types::Rect;
 use std::path::Path;
 
 fn fixtures() -> &'static Path {
@@ -17,8 +18,11 @@ fn json(name: &str) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(fixtures().join(name)).unwrap()).unwrap()
 }
 
+/// golden lines from PyMuPDF
+#[cfg(feature = "mupdf")]
 #[test]
 fn page_lines_like_python() {
+    use etk_pdf::extract::page_lines;
     for c in json("lines.json").as_array().unwrap() {
         let doc = etk_pdf::pdf::Doc::open_mupdf(
             fixtures()
@@ -43,6 +47,7 @@ fn page_lines_like_python() {
     }
 }
 
+#[cfg(feature = "mupdf")]
 #[test]
 fn split_spreads_like_python() {
     for c in json("spreads.json").as_array().unwrap() {
@@ -61,6 +66,42 @@ fn split_spreads_like_python() {
             }
             (w, r) => panic!(
                 "{}: python split {} rust split {}",
+                c["name"],
+                w.is_some(),
+                r.is_some()
+            ),
+        }
+    }
+}
+
+/// hayro shows spreads as virtual pages: the same words per page as the split copy, but for punctuation
+/// straddling the cut (its ink edge depends on the substitute font's outline)
+#[cfg(feature = "hayro")]
+#[test]
+fn spread_views_like_split_spreads() {
+    let words = |s: &str| {
+        s.split_whitespace()
+            .filter(|w| w.chars().any(char::is_alphanumeric))
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    for c in json("spreads.json").as_array().unwrap() {
+        let pdf = fixtures().join(c["pdf"].as_str().unwrap());
+        let mut doc = etk_pdf::pdf::Doc::open_hayro(pdf.to_str().unwrap()).unwrap();
+        let views = etk_pdf::convert::spread_views(&doc).unwrap();
+        match (c["pages"].as_array(), views) {
+            (None, None) => {}
+            (Some(want), Some(v)) => {
+                doc.set_views(v);
+                let got: Vec<Vec<String>> = (0..doc.page_count().unwrap())
+                    .map(|i| words(&doc.page(i).unwrap().plain_text().unwrap()))
+                    .collect();
+                let want: Vec<Vec<String>> =
+                    want.iter().map(|p| words(p.as_str().unwrap())).collect();
+                assert_eq!(got, want, "{}", c["name"]);
+            }
+            (w, r) => panic!(
+                "{}: python split {} views {}",
                 c["name"],
                 w.is_some(),
                 r.is_some()
@@ -144,7 +185,7 @@ fn helpers() {
 
 #[test]
 fn builder_units() {
-    let doc = etk_pdf::pdf::Doc::open_mupdf(
+    let doc = etk_pdf::pdf::Doc::open(
         fixtures()
             .join(json("lines.json")[0]["pdf"].as_str().unwrap())
             .to_str()

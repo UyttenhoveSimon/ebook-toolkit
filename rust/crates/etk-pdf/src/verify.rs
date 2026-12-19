@@ -1,8 +1,8 @@
 //! Page-by-page check that every PDF page's body text is present in the EPUB (port of `qa/verify.py`).
 use crate::builder::{Builder, head_key};
-use crate::mu::Res;
 use crate::pdf::Doc;
 use crate::py::*;
+use crate::types::Res;
 use etk_core::pyre::repr;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;

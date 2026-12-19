@@ -244,7 +244,7 @@ fn main() -> anyhow::Result<()> {
             let page = doc
                 .page(page as usize)
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
-            let flags = etk_pdf::mu::TEXTFLAGS_DICT & !etk_pdf::mu::TEXT_PRESERVE_IMAGES;
+            let flags = etk_pdf::types::TEXTFLAGS_DICT & !etk_pdf::types::TEXT_PRESERVE_IMAGES;
             for b in page
                 .text_dict(flags, true)
                 .map_err(|e| anyhow::anyhow!("{e}"))?
@@ -307,6 +307,11 @@ fn main() -> anyhow::Result<()> {
                 println!("{}", etk_pdf::verify::format_report(&r));
             }
         }
+        #[cfg(not(feature = "mupdf"))]
+        Cmd::SplitSpreads { .. } => {
+            anyhow::bail!("split-spreads writes a PDF and needs the mupdf feature");
+        }
+        #[cfg(feature = "mupdf")]
         Cmd::SplitSpreads { pdf, out } => {
             match etk_pdf::convert::split_spreads(&pdf).map_err(|e| anyhow::anyhow!("{e}"))? {
                 Some((path, _)) => {

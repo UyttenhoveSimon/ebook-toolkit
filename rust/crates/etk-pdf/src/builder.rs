@@ -3,11 +3,13 @@
 use crate::constants::{CAPTION, GLOSS, LISTSTART};
 use crate::extract::{PLine, norm_key, page_lines};
 use crate::layout::{Cache, Pg, RotMap, figure_regions, scan_images};
-use crate::mu::{self, Rect, Res};
+#[cfg(feature = "mupdf")]
+use crate::mu;
 use crate::ocrfix::{CONF, load_dict};
 use crate::pdf::{Doc, Page};
 use crate::py::*;
 use crate::text::wordy;
+use crate::types::{Rect, Res};
 use std::collections::{HashMap, HashSet};
 
 re!(
@@ -886,27 +888,28 @@ impl<'a> Builder<'a> {
         let mut pngs: Vec<Option<Vec<u8>>> = vec![None; jobs.len()];
         match path {
             Some(path) if jobs.len() >= 16 && n > 1 && std::path::Path::new(path).exists() => {
-                let hayro = self.doc.is_hayro();
+                let opener = self.doc.opener();
                 let res: Vec<Res<Vec<(usize, Png)>>> = std::thread::scope(|s| {
                     let hs: Vec<_> = (0..n)
                         .map(|t| {
-                            let jobs = &jobs;
+                            let (jobs, opener) = (&jobs, &opener);
                             // MuPDF decoders and the draw device want more than the default 2 MiB of stack
                             std::thread::Builder::new()
                                 .stack_size(64 << 20)
                                 .spawn_scoped(s, move || -> Res<Vec<(usize, Png)>> {
                                     let mut out = vec![];
                                     let mine = jobs.iter().enumerate().skip(t).step_by(n);
-                                    if hayro {
-                                        let d = Doc::open_hayro(path)?;
-                                        for (i, (pno, r, m)) in mine {
-                                            out.push((i, d.render_png(*pno, r, *m)?));
-                                        }
-                                    } else {
+                                    #[cfg(feature = "mupdf")]
+                                    if !opener.hayro {
                                         let d = mu::Isolated::open(path)?;
                                         for (i, (pno, r, m)) in mine {
                                             out.push((i, d.render_png(*pno, r, *m)?));
                                         }
+                                        return Ok(out);
+                                    }
+                                    let d = opener.open()?;
+                                    for (i, (pno, r, m)) in mine {
+                                        out.push((i, d.render_png(*pno, r, *m)?));
                                     }
                                     Ok(out)
                                 })

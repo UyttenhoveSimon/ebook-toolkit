@@ -1,6 +1,6 @@
 //! Sample pages of an EPUB rendered at e-reader size into one contact sheet (port of `util/render.py`;
 //! needs calibre's ebook-convert).
-use crate::mu::Res;
+use crate::types::Res;
 use image::{Rgb, RgbImage, imageops};
 
 /// Kobo Libra 2 screen

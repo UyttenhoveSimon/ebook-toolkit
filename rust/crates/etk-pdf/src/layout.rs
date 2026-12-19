@@ -1,9 +1,9 @@
 //! Figures, tables, rotated content and scanned-page detection (port of `pdf/layout.py`).
 use crate::extract::PLine;
-use crate::mu::{Rect, Res};
 use crate::pdf::Page;
 use crate::py::*;
 use crate::text::wordy;
+use crate::types::{Rect, Res};
 use std::cell::RefCell;
 use std::collections::HashMap;
 

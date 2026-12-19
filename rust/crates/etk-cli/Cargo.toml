@@ -11,8 +11,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 csv = "1.4.0"
 etk-core = { version = "2.0.0", path = "../etk-core" }
 etk-epub = { version = "2.0.0", path = "../etk-epub" }
-etk-pdf = { version = "2.0.0", path = "../etk-pdf" }
-mupdf = { version = "0.8.0", default-features = false }
+etk-pdf = { version = "2.0.0", path = "../etk-pdf", default-features = false }
 regex = "1.13.2"
 serde_json = "1.0.157"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
@@ -22,5 +21,8 @@ name = "ebook-toolkit"
 path = "src/main.rs"
 
 [features]
-# hayro as a second PDF engine (ETK_PDF_ENGINE=hayro)
+default = ["mupdf"]
+# MuPDF (AGPL-3.0) as the PDF engine
+mupdf = ["etk-pdf/mupdf"]
+# hayro (MIT/Apache-2.0) as the PDF engine; with mupdf too, ETK_PDF_ENGINE=hayro picks it
 hayro = ["etk-pdf/hayro"]

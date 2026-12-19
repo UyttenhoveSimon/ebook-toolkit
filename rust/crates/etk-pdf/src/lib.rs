@@ -7,11 +7,14 @@ pub mod extract;
 #[cfg(feature = "hayro")]
 pub mod hy;
 pub mod layout;
+#[cfg(feature = "mupdf")]
 pub mod mu;
 pub mod ocrfix;
 pub mod pdf;
 pub mod preview;
 pub(crate) mod py;
+#[cfg(feature = "mupdf")]
+mod split;
 pub mod text;
 pub mod types;
 pub mod verify;

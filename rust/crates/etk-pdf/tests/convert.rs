@@ -1,5 +1,6 @@
 //! Golden test: every convert() call of the 1.x Python PDF test suite must give the same stats and the same
-//! EPUB members as ebook-toolkit 1.1 did (fixtures generated with it, now frozen).
+//! EPUB members as ebook-toolkit 1.1 did (fixtures generated with it, now frozen). MuPDF only.
+#![cfg(feature = "mupdf")]
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;

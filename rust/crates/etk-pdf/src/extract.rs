@@ -1,9 +1,9 @@
 //! Text-line extraction from PDF pages: fragments, drop caps, bullets, printed TOCs, column order
 //! (port of `pdf/extract.py`).
 use crate::constants::{CTRL, SYMFONT, ligs};
-use crate::mu::{self, Rect, Res, TEXT_PRESERVE_IMAGES, TEXTFLAGS_DICT};
 use crate::pdf::Page;
 use crate::py::{self, *};
+use crate::types::{Block, Rect, Res, Span, TEXT_PRESERVE_IMAGES, TEXTFLAGS_DICT};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
@@ -224,7 +224,7 @@ pub fn page_lines(page: &Page<'_>) -> Res<Vec<PLine>> {
 
 /// The text lines of a page from its text blocks (`page.get_text("dict", sort=True)` order), whatever engine
 /// extracted them; `rect` is the page rectangle.
-pub fn lines_from_blocks(blocks: Vec<mu::Block>, rect: Rect) -> Vec<PLine> {
+pub fn lines_from_blocks(blocks: Vec<Block>, rect: Rect) -> Vec<PLine> {
     let mut out = vec![];
     for (bi, b) in blocks.into_iter().enumerate() {
         for mut ln in b.lines {
@@ -260,7 +260,7 @@ pub fn lines_from_blocks(blocks: Vec<mu::Block>, rect: Rect) -> Vec<PLine> {
                     sp[0].text = "•".into();
                 }
             }
-            let spans: Vec<&mu::Span> = ln
+            let spans: Vec<&Span> = ln
                 .spans
                 .iter()
                 .filter(|s| !strip(&s.text).is_empty())
@@ -275,9 +275,8 @@ pub fn lines_from_blocks(blocks: Vec<mu::Block>, rect: Rect) -> Vec<PLine> {
             let text = ligs(&text);
             let text = sub(&BULLETGLYPH, "• ", &text);
             let size = spans.iter().map(|s| s.size).fold(f64::MIN, f64::max);
-            let plain: Vec<&&mu::Span> =
-                spans.iter().filter(|s| !found(&SYMFONT, &s.font)).collect();
-            let spans: Vec<&mu::Span> = if plain.is_empty() {
+            let plain: Vec<&&Span> = spans.iter().filter(|s| !found(&SYMFONT, &s.font)).collect();
+            let spans: Vec<&Span> = if plain.is_empty() {
                 spans
             } else {
                 plain.into_iter().copied().collect()

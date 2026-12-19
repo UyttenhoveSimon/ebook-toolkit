@@ -1009,13 +1009,6 @@ impl Isolated {
     }
 }
 
-/// A figure render with (almost) no ink: an empty box, a blank scanned page.
-pub fn blank(samples: &[u8]) -> bool {
-    let sub: Vec<u8> = samples.iter().step_by(7).copied().collect();
-    let dark = sub.iter().filter(|&&v| v < 170).count();
-    (dark as f64) < 20f64.max(sub.len() as f64 * 0.002)
-}
-
 /// `doc.get_toc()`
 pub fn get_toc(doc: &Document) -> Res<crate::pdf::Toc> {
     fn walk(items: &[mupdf::Outline], lvl: i32, out: &mut Vec<(i32, String, i64)>) {

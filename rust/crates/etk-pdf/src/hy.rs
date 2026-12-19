@@ -859,10 +859,12 @@ pub fn run<'a>(
     cache: &InterpreterCache<'a>,
     per_run_obj: bool,
     fonts: Fonts,
+    view: Option<(f64, f64)>,
 ) -> PageDev {
     let cb = page.intersected_crop_box();
     let (w, h) = page.base_dimensions();
-    let t = Affine::new([1.0, 0.0, 0.0, -1.0, -cb.x0, cb.y0 + h as f64]);
+    let (x0, w) = view.map_or((0.0, w as f64), |(a, b)| (a, b - a));
+    let t = Affine::new([1.0, 0.0, 0.0, -1.0, -cb.x0 - x0, cb.y0 + h as f64]);
     let mut dev = PageDev {
         blocks: vec![],
         pen: Point::ZERO,
@@ -873,7 +875,7 @@ pub fn run<'a>(
         new_obj: true,
         last_run: None,
         fonts,
-        clip: Rect::new(0.0, 0.0, w as f64, h as f64),
+        clip: Rect::new(0.0, 0.0, w, h as f64),
         clips: vec![],
         last_clipped: false,
         per_run_obj,
@@ -884,7 +886,7 @@ pub fn run<'a>(
     };
     let mut ctx = Context::new(
         t,
-        hayro::kurbo::Rect::new(0.0, 0.0, w as f64, h as f64),
+        hayro::kurbo::Rect::new(0.0, 0.0, w, h as f64),
         cache,
         page.xref(),
         InterpreterSettings::default(),
@@ -1294,7 +1296,11 @@ self_cell::self_cell!(
 pub struct HyDoc {
     inner: Inner,
     fonts: std::cell::RefCell<Fonts>,
+    /// virtual pages: (source page, x range of the part of it shown), for split spreads
+    views: Option<Vec<View>>,
 }
+
+pub use crate::pdf::View;
 
 impl HyDoc {
     pub fn open(path: &str) -> crate::types::Res<HyDoc> {
@@ -1306,11 +1312,27 @@ impl HyDoc {
                 render: hayro::RenderCache::new(),
             }),
             fonts: Default::default(),
+            views: None,
         })
     }
 
+    /// Show these virtual pages instead of the document's pages.
+    pub fn set_views(&mut self, views: Vec<View>) {
+        self.views = Some(views);
+    }
+
+    pub fn views(&self) -> Option<&Vec<View>> {
+        self.views.as_ref()
+    }
+
+    fn view(&self, pno: usize) -> View {
+        self.views.as_ref().map_or((pno, None), |v| v[pno])
+    }
+
     pub fn page_count(&self) -> usize {
-        self.inner.borrow_owner().pages().len()
+        self.views
+            .as_ref()
+            .map_or_else(|| self.inner.borrow_owner().pages().len(), |v| v.len())
     }
 
     pub fn toc(&self) -> Vec<(i32, String, i64)> {
@@ -1319,16 +1341,22 @@ impl HyDoc {
 
     /// `(page.rect, page.rotation)`
     pub fn page_box(&self, pno: usize) -> (Rect, i32) {
-        let p = &self.inner.borrow_owner().pages()[pno];
-        (bound(p), rotation(p))
+        let (src, view) = self.view(pno);
+        let p = &self.inner.borrow_owner().pages()[src];
+        let mut r = bound(p);
+        if let Some((a, b)) = view {
+            r.x1 = b - a;
+        }
+        (r, rotation(p))
     }
 
     /// Run a page's content through the text, path and image device.
     pub fn run(&self, pno: usize) -> PageDev {
         let fonts = std::mem::take(&mut *self.fonts.borrow_mut());
+        let (src, view) = self.view(pno);
         let mut dev = self
             .inner
-            .with_dependent(|pdf, c| run(&pdf.pages()[pno], &c.interp, false, fonts));
+            .with_dependent(|pdf, c| run(&pdf.pages()[src], &c.interp, false, fonts, view));
         *self.fonts.borrow_mut() = std::mem::take(&mut dev.fonts);
         dev
     }
@@ -1336,10 +1364,12 @@ impl HyDoc {
     /// `page.get_pixmap(matrix=m, clip=clip)` on a white background: (width, height, RGBA samples)
     pub fn render(&self, pno: usize, m: [f32; 6], clip: Option<Rect>) -> (u16, u16, Vec<u8>) {
         use hayro::vello_cpu;
+        let (src, view) = self.view(pno);
+        let mut r = self.page_box(pno).0;
         self.inner.with_dependent(|pdf, c| {
-            let page = &pdf.pages()[pno];
+            let page = &pdf.pages()[src];
             let m = Affine::new(m.map(|x| x as f64));
-            let mut r = bound(page);
+            let shift = Affine::translate((-view.map_or(0.0, |v| v.0), 0.0));
             if let Some(c) = clip {
                 r = r.intersect(&c);
             }
@@ -1353,6 +1383,7 @@ impl HyDoc {
             }
             let t = Affine::translate((-x0, -y0))
                 * m
+                * shift
                 * Affine::new(page.initial_transform(true).as_coeffs());
             let mut ctx = vello_cpu::RenderContext::new(w, h);
             hayro::render_into(

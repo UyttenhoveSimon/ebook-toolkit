@@ -151,3 +151,10 @@ pub struct Draw {
     /// fill colour as RGB; empty when the path had no colourspace (Python: `()`), None for a pure stroke
     pub fill: Option<Vec<f32>>,
 }
+
+/// A figure render with (almost) no ink: an empty box, a blank scanned page.
+pub fn blank(samples: &[u8]) -> bool {
+    let sub: Vec<u8> = samples.iter().step_by(7).copied().collect();
+    let dark = sub.iter().filter(|&&v| v < 170).count();
+    (dark as f64) < 20f64.max(sub.len() as f64 * 0.002)
+}

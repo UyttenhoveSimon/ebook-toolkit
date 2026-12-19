@@ -1,15 +1,14 @@
 //! High-level PDF -> EPUB conversion (port of `pdf/converter.py`).
 use crate::builder::Builder;
-use crate::mu::{self, ctx, doc_ptr, page_ptr};
-use crate::pdf::{Doc, Page};
+use crate::pdf::{Doc, Page, View};
 use crate::py::*;
-use crate::types::{Rect, Res};
+use crate::types::Res;
 use crate::writer::write_epub;
-use mupdf::pdf::PdfDocument;
-use mupdf_sys as sys;
 use std::collections::HashMap;
 
 pub use crate::pdf::Toc;
+#[cfg(feature = "mupdf")]
+pub use crate::split::split_spreads;
 
 /// `doc.get_toc()`
 pub fn get_toc(doc: &Doc) -> Res<Toc> {
@@ -53,192 +52,55 @@ pub fn spread_gutter(page: &Page<'_>, strict: bool) -> Res<Option<f64>> {
     Ok(Some(x as f64))
 }
 
-fn page_obj(page: &mupdf::Page) -> *mut sys::pdf_obj {
-    unsafe {
-        let p = sys::pdf_page_from_fz_page(ctx(), page_ptr(page));
-        if p.is_null() {
-            std::ptr::null_mut()
-        } else {
-            (*p).obj
-        }
-    }
-}
-
-/// `JM_mediabox(page.obj)`
-fn mediabox(obj: *mut sys::pdf_obj) -> sys::fz_rect {
-    let r = unsafe { sys::pdf_to_rect(ctx(), inheritable(obj, c"MediaBox")) };
-    let mut r = if rempty(&r) || rinf(&r) {
-        sys::fz_rect {
-            x0: 0.0,
-            y0: 0.0,
-            x1: 612.0,
-            y1: 792.0,
-        }
-    } else {
-        r
-    };
-    r = sys::fz_rect {
-        x0: r.x0.min(r.x1),
-        y0: r.y0.min(r.y1),
-        x1: r.x0.max(r.x1),
-        y1: r.y0.max(r.y1),
-    };
-    if r.x1 - r.x0 < 1.0 || r.y1 - r.y0 < 1.0 {
-        r = sys::fz_rect {
-            x0: 0.0,
-            y0: 0.0,
-            x1: 1.0,
-            y1: 1.0,
-        };
-    }
-    r
-}
-
-/// `JM_cropbox(page.obj)` (top-left coordinates)
-fn cropbox(obj: *mut sys::pdf_obj) -> sys::fz_rect {
-    let mb = mediabox(obj);
-    let mut cb = unsafe { sys::pdf_to_rect(ctx(), inheritable(obj, c"CropBox")) };
-    if rinf(&cb) || rempty(&cb) {
-        cb = mb;
-    }
-    let (y0, y1) = (
-        (mb.y1 as f64 - cb.y1 as f64) as f32,
-        (mb.y1 as f64 - cb.y0 as f64) as f32,
-    );
-    sys::fz_rect {
-        x0: cb.x0,
-        y0,
-        x1: cb.x1,
-        y1,
-    }
-}
-
-fn rempty(r: &sys::fz_rect) -> bool {
-    r.x0 >= r.x1 || r.y0 >= r.y1
-}
-fn rinf(r: &sys::fz_rect) -> bool {
-    r.x0 == mu::MIN_INF as f32
-        && r.y0 == mu::MIN_INF as f32
-        && r.x1 == mu::MAX_INF as f32
-        && r.y1 == mu::MAX_INF as f32
-}
-
-fn inheritable(obj: *mut sys::pdf_obj, key: &std::ffi::CStr) -> *mut sys::pdf_obj {
-    unsafe { sys::pdf_dict_gets_inheritable(ctx(), obj, key.as_ptr()) }
-}
-
-/// a number as Python's `f"{x:g}"` writes it, read back as a PDF real
-fn g(x: f64) -> f32 {
-    format!("{x:.5e}").parse().unwrap()
-}
-
-/// A copy of PDF with two-page spreads split into single pages, and its remapped TOC; None when not a spread book.
-pub fn split_spreads(pdf: &str) -> Res<Option<(std::path::PathBuf, Toc)>> {
-    // the split copy is written with MuPDF, whatever engine reads it
-    let srcdoc = Doc::open_mupdf(pdf)?;
-    let src = srcdoc.mupdf().unwrap();
-    let n = src.page_count()?;
+/// The pages of a spread book as single pages: (source page, x range of the half, None for a whole page);
+/// None when not a spread book.
+pub fn spread_views(doc: &Doc) -> Res<Option<Vec<View>>> {
+    let n = doc.page_count()?;
     let (mut gut, mut text_pages) = (vec![], 0);
     for pno in 0..n {
-        let p = srcdoc.page(pno as usize)?;
+        let p = doc.page(pno)?;
         gut.push(spread_gutter(&p, true)?);
         text_pages += !strip(&p.plain_text()?).is_empty() as usize;
     }
     if (gut.iter().filter(|g| g.is_some()).count() as f64) < 3f64.max(0.3 * text_pages as f64) {
         return Ok(None);
     }
-    let out = PdfDocument::new();
-    let (srcp, outp) = unsafe {
-        (
-            sys::pdf_document_from_fz_document(ctx(), doc_ptr(src)),
-            sys::pdf_document_from_fz_document(ctx(), doc_ptr(&out)),
-        )
-    };
-    if srcp.is_null() {
-        return Ok(None);
-    }
-    let mut first = vec![];
-    let mut count = 0;
-    for pno in 0..n {
-        first.push(count);
-        let p = srcdoc.page(pno as usize)?;
-        let pr = p.bound();
-        let (w, h) = (pr.width(), pr.height());
-        let gg = match gut[pno as usize] {
+    let mut views = vec![];
+    for (pno, g) in gut.into_iter().enumerate() {
+        let p = doc.page(pno)?;
+        let w = p.bound().width();
+        let gg = match g {
             Some(x) => Some(x),
             None => spread_gutter(&p, false)?,
         };
-        let obj = page_obj(p.mupdf().unwrap());
-        let cb = cropbox(obj);
-        let mbr = mu::rect_from_fz(mediabox(obj));
-        let off = (cb.x0 as f64, cb.y0 as f64);
-        let mut clips = vec![];
-        if let Some(g) = gg.filter(|&g| g != 0.0)
-            && p.rotation() == 0
-        {
-            for r in [Rect::new(0.0, 0.0, g, h), Rect::new(g, 0.0, w, h)] {
-                clips.push(
-                    Rect::new(r.x0 + off.0, r.y0 + off.1, r.x1 + off.0, r.y1 + off.1)
-                        .intersect(&mbr),
-                );
+        match gg.filter(|&g| g != 0.0) {
+            Some(g) if p.rotation() == 0 => {
+                views.push((pno, Some((0.0, g))));
+                views.push((pno, Some((g, w))));
             }
-        }
-        if clips.iter().any(|c| c.is_empty()) {
-            clips.clear();
-        }
-        let parts: Vec<Option<Rect>> = if clips.is_empty() {
-            vec![None]
-        } else {
-            clips.into_iter().map(Some).collect()
-        };
-        for clip in parts {
-            let mut err = std::ptr::null_mut();
-            unsafe { sys::mupdf_pdf_graft_page(ctx(), outp, count, srcp, pno, &mut err) };
-            mu::check(err, "graft page")?;
-            if let Some(c) = clip {
-                let np = out.load_page(count)?;
-                let nobj = page_obj(&np);
-                let mb = mediabox(nobj);
-                let (mx0, my0, mx1, my1) = (mb.x0 as f64, mb.y0 as f64, mb.x1 as f64, mb.y1 as f64);
-                let r = (c.x0, my1 - c.y1, c.x1, my1 - c.y0);
-                if !(mx0 <= r.0 && r.0 < r.2 && r.2 <= mx1 && my0 <= r.1 && r.1 < r.3 && r.3 <= my1)
-                {
-                    return Err("CropBox not in MediaBox".into());
-                }
-                unsafe {
-                    let arr = sys::pdf_new_array(ctx(), outp, 4);
-                    for v in [r.0, r.1, r.2, r.3] {
-                        sys::pdf_array_push_real(ctx(), arr, g(v) as f64);
-                    }
-                    sys::pdf_dict_puts(ctx(), nobj, c"CropBox".as_ptr(), arr);
-                    sys::pdf_drop_obj(ctx(), arr);
-                }
-            }
-            count += 1;
+            _ => views.push((pno, None)),
         }
     }
-    let toc = srcdoc
-        .toc()?
-        .into_iter()
+    Ok(Some(views))
+}
+
+/// The TOC of a document shown as `views`: entries move to the first view of their page.
+pub fn views_toc(toc: Toc, views: &[(usize, Option<(f64, f64)>)]) -> Toc {
+    let mut first: Vec<Option<usize>> = vec![];
+    for (i, (src, _)) in views.iter().enumerate() {
+        if first.len() <= *src {
+            first.resize(*src + 1, None);
+        }
+        first[*src].get_or_insert(i);
+    }
+    toc.into_iter()
         .map(|(lvl, t, pg)| {
-            (
-                lvl,
-                t,
-                if 1 <= pg && pg as usize <= first.len() {
-                    first[pg as usize - 1] as i64 + 1
-                } else {
-                    pg
-                },
-            )
+            let to = (1 <= pg && pg as usize <= first.len())
+                .then(|| first[pg as usize - 1])
+                .flatten();
+            (lvl, t, to.map_or(pg, |i| i as i64 + 1))
         })
-        .collect();
-    let path = std::env::temp_dir().join(format!(
-        "etk-split-{}-{}.pdf",
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
-    out.save(path.to_str().unwrap())?;
-    Ok(Some((path, toc)))
+        .collect()
 }
 
 #[derive(Debug)]
@@ -269,14 +131,33 @@ impl std::fmt::Display for Stats {
 
 /// Convert one PDF into an EPUB 3 file.
 pub fn convert(pdf: &str, out: &str, title: &str, author: &str, lang: &str) -> Res<Stats> {
-    match split_spreads(pdf)? {
-        Some((path, toc)) => {
-            let r = convert_doc(path.to_str().unwrap(), Some(toc), out, title, author, lang);
-            let _ = std::fs::remove_file(&path);
-            r
-        }
-        None => convert_doc(pdf, None, out, title, author, lang),
+    #[cfg(feature = "hayro")]
+    if crate::pdf::hayro_engine() {
+        // spreads become virtual pages: no split copy
+        let mut doc = Doc::open_hayro(pdf)?;
+        let toc = match spread_views(&doc)? {
+            Some(v) => {
+                let toc = views_toc(doc.toc()?, &v);
+                doc.set_views(v);
+                Some(toc)
+            }
+            None => None,
+        };
+        return convert_with(&doc, toc, out, title, author, lang);
     }
+    #[cfg(feature = "mupdf")]
+    {
+        match split_spreads(pdf)? {
+            Some((path, toc)) => {
+                let r = convert_doc(path.to_str().unwrap(), Some(toc), out, title, author, lang);
+                let _ = std::fs::remove_file(&path);
+                r
+            }
+            None => convert_doc(pdf, None, out, title, author, lang),
+        }
+    }
+    #[cfg(not(feature = "mupdf"))]
+    unreachable!("hayro_engine() is always true without MuPDF")
 }
 
 re!(
@@ -286,6 +167,7 @@ re!(
 );
 re!(TAGS, rx, "<[^>]+>");
 
+#[cfg(feature = "mupdf")]
 fn convert_doc(
     pdf: &str,
     toc: Option<Toc>,
@@ -294,13 +176,24 @@ fn convert_doc(
     author: &str,
     lang: &str,
 ) -> Res<Stats> {
-    let doc = Doc::open(pdf)?;
+    convert_with(&Doc::open(pdf)?, toc, out, title, author, lang)
+}
+
+fn convert_with(
+    doc: &Doc,
+    toc: Option<Toc>,
+    out: &str,
+    title: &str,
+    author: &str,
+    lang: &str,
+) -> Res<Stats> {
+    let pdf = doc.path();
     let n = doc.page_count()?;
-    let mut b = Builder::new(&doc, lang);
+    let mut b = Builder::new(doc, lang);
     b.analyse()?;
     let toc = match toc {
         Some(t) => t,
-        None => get_toc(&doc)?,
+        None => get_toc(doc)?,
     };
     let top = toc.iter().map(|t| t.0).min().unwrap_or(1);
     let mut toc_pages: HashMap<usize, Option<String>> = HashMap::new();
