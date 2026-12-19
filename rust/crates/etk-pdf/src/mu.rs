@@ -5,112 +5,10 @@ use mupdf::{Colorspace, Device, Document, IRect, Matrix, Page, Pixmap};
 use mupdf_sys as sys;
 use std::ffi::CStr;
 
-pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub use crate::types::*;
 
-pub const MIN_INF: f64 = -2147483648.0;
-pub const MAX_INF: f64 = 2147483520.0;
-
-/// `pymupdf.Rect`: coordinates are Python floats; union and intersection go through MuPDF in `float`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rect {
-    pub x0: f64,
-    pub y0: f64,
-    pub x1: f64,
-    pub y1: f64,
-}
-
-fn f(x: f64) -> f64 {
-    x as f32 as f64
-}
-
-impl Rect {
-    pub const fn new(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
-        Rect { x0, y0, x1, y1 }
-    }
-    pub fn width(&self) -> f64 {
-        (self.x1 - self.x0).max(0.0)
-    }
-    pub fn height(&self) -> f64 {
-        (self.y1 - self.y0).max(0.0)
-    }
-    pub fn area(&self) -> f64 {
-        self.width() * self.height()
-    }
-    pub fn is_empty(&self) -> bool {
-        self.x0 >= self.x1 || self.y0 >= self.y1
-    }
-    pub fn is_infinite(&self) -> bool {
-        self.x0 == MIN_INF && self.y0 == MIN_INF && self.x1 == MAX_INF && self.y1 == MAX_INF
-    }
-    /// `self | r` (`Rect.include_rect`)
-    pub fn union(&self, r: &Rect) -> Rect {
-        if r.is_infinite() || self.is_infinite() {
-            Rect::new(MIN_INF, MIN_INF, MAX_INF, MAX_INF)
-        } else if r.is_empty() {
-            *self
-        } else if self.is_empty() {
-            *r
-        } else {
-            Rect::new(
-                f(self.x0.min(r.x0)),
-                f(self.y0.min(r.y0)),
-                f(self.x1.max(r.x1)),
-                f(self.y1.max(r.y1)),
-            )
-        }
-    }
-    /// `self & r` (`Rect.intersect`)
-    pub fn intersect(&self, r: &Rect) -> Rect {
-        if r.is_infinite() {
-            *self
-        } else if self.is_infinite() || r.is_empty() {
-            *r
-        } else if self.is_empty() {
-            *self
-        } else {
-            // fz_intersect_rect on float copies
-            let (a, b) = (self.to_f32(), r.to_f32());
-            Rect::new(
-                f(a.x0.max(b.x0)),
-                f(a.y0.max(b.y0)),
-                f(a.x1.min(b.x1)),
-                f(a.y1.min(b.y1)),
-            )
-        }
-    }
-    fn to_f32(self) -> Rect {
-        Rect::new(f(self.x0), f(self.y0), f(self.x1), f(self.y1))
-    }
-    pub fn intersects(&self, r: &Rect) -> bool {
-        !self.is_empty()
-            && !self.is_infinite()
-            && !r.is_empty()
-            && !r.is_infinite()
-            && self.x0 < r.x1
-            && r.x0 < self.x1
-            && self.y0 < r.y1
-            && r.y0 < self.y1
-    }
-    /// `r in self` for a rect
-    pub fn contains(&self, r: &Rect) -> bool {
-        self.x0 <= r.x0
-            && r.x0 <= r.x1
-            && r.x1 <= self.x1
-            && self.y0 <= r.y0
-            && r.y0 <= r.y1
-            && r.y1 <= self.y1
-    }
-    /// `Point in self` (fz_is_point_inside_rect, in float)
-    pub fn contains_point(&self, x: f64, y: f64) -> bool {
-        let (x, y, r) = (f(x), f(y), self.to_f32());
-        x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1
-    }
-    pub fn tuple(&self) -> (f64, f64, f64, f64) {
-        (self.x0, self.y0, self.x1, self.y1)
-    }
-    pub(crate) fn from_fz(r: sys::fz_rect) -> Rect {
-        Rect::new(r.x0 as f64, r.y0 as f64, r.x1 as f64, r.y1 as f64)
-    }
+pub(crate) fn rect_from_fz(r: sys::fz_rect) -> Rect {
+    Rect::new(r.x0 as f64, r.y0 as f64, r.x1 as f64, r.y1 as f64)
 }
 
 /// raw pointer held by a single-pointer wrapper of the `mupdf` crate
@@ -134,44 +32,7 @@ pub fn doc_ptr(d: &Document) -> *mut sys::fz_document {
 
 /// `page.rect`
 pub fn bound(p: &Page) -> Rect {
-    Rect::from_fz(unsafe { sys::fz_bound_page(ctx(), page_ptr(p)) })
-}
-
-pub const TEXT_PRESERVE_LIGATURES: u32 = 1;
-pub const TEXT_PRESERVE_WHITESPACE: u32 = 2;
-pub const TEXT_PRESERVE_IMAGES: u32 = 4;
-pub const TEXT_MEDIABOX_CLIP: u32 = sys::FZ_STEXT_CLIP;
-pub const TEXT_USE_CID_FOR_UNKNOWN_UNICODE: u32 = sys::FZ_STEXT_USE_CID_FOR_UNKNOWN_UNICODE;
-pub const TEXTFLAGS_DICT: u32 = TEXT_PRESERVE_LIGATURES
-    | TEXT_PRESERVE_WHITESPACE
-    | TEXT_MEDIABOX_CLIP
-    | TEXT_PRESERVE_IMAGES
-    | TEXT_USE_CID_FOR_UNKNOWN_UNICODE;
-pub const TEXTFLAGS_TEXT: u32 = TEXT_PRESERVE_LIGATURES
-    | TEXT_PRESERVE_WHITESPACE
-    | TEXT_MEDIABOX_CLIP
-    | TEXT_USE_CID_FOR_UNKNOWN_UNICODE;
-
-#[derive(Clone, Debug)]
-pub struct Span {
-    pub text: String,
-    pub font: String,
-    pub size: f64,
-    pub flags: u32,
-}
-
-#[derive(Clone, Debug)]
-pub struct Line {
-    pub spans: Vec<Span>,
-    pub bbox: Rect,
-    pub dir: (f64, f64),
-    pub wmode: u8,
-}
-
-#[derive(Clone, Debug)]
-pub struct Block {
-    pub bbox: Rect,
-    pub lines: Vec<Line>,
+    rect_from_fz(unsafe { sys::fz_bound_page(ctx(), page_ptr(p)) })
 }
 
 #[derive(Clone, Copy)]
@@ -596,7 +457,7 @@ pub fn image_bboxes(page: &Page) -> Res<Vec<Rect>> {
         let block = unsafe { &*b };
         b = block.next;
         if block.type_ == sys::FZ_STEXT_BLOCK_IMAGE as i32 {
-            out.push(Rect::from_fz(block.bbox));
+            out.push(rect_from_fz(block.bbox));
         }
     }
     Ok(out)
@@ -684,14 +545,12 @@ enum Item {
     Qu([P; 4]),
 }
 
-/// One path of `page.get_drawings()`, with the keys the converter reads.
+/// A path being collected, with its items for merging a fill and its stroke.
 #[derive(Clone, Debug)]
-pub struct Draw {
-    /// "f", "s" or "fs"
-    pub kind: &'static str,
-    pub rect: Rect,
-    /// fill colour as RGB; empty when the path had no colourspace (Python: `()`), None for a pure stroke
-    pub fill: Option<Vec<f32>>,
+struct MuDraw {
+    kind: &'static str,
+    rect: Rect,
+    fill: Option<Vec<f32>>,
     items: Vec<Item>,
 }
 
@@ -832,7 +691,7 @@ impl mupdf::path::PathWalker for &mut Walk {
 }
 
 struct LineArt {
-    out: std::rc::Rc<std::cell::RefCell<Vec<Draw>>>,
+    out: std::rc::Rc<std::cell::RefCell<Vec<MuDraw>>>,
     walk: Walk,
 }
 
@@ -857,12 +716,12 @@ impl LineArt {
     }
     fn rect(&self) -> Rect {
         match self.walk.rect {
-            Some(r) => Rect::from_fz(r),
+            Some(r) => rect_from_fz(r),
             None => Rect::new(MIN_INF, MIN_INF, MAX_INF, MAX_INF),
         }
     }
     /// jm_append_merge
-    fn append(&mut self, d: Draw) {
+    fn append(&mut self, d: MuDraw) {
         let mut out = self.out.borrow_mut();
         if d.kind == "s"
             && let Some(prev) = out.last_mut()
@@ -905,7 +764,7 @@ impl mupdf::NativeDevice for LineArt {
         if !self.path(path, ctm, true) {
             return;
         }
-        let d = Draw {
+        let d = MuDraw {
             kind: "f",
             rect: self.rect(),
             fill: Some(rgb(cs, color)),
@@ -926,7 +785,7 @@ impl mupdf::NativeDevice for LineArt {
         if !self.path(path, ctm, false) {
             return;
         }
-        let d = Draw {
+        let d = MuDraw {
             kind: "s",
             rect: self.rect(),
             fill: None,
@@ -984,7 +843,15 @@ pub fn drawings(page: &Page) -> Res<Vec<Draw>> {
         set_rotation(page, rot);
     }
     r?;
-    Ok(out.take())
+    Ok(out
+        .take()
+        .into_iter()
+        .map(|d| Draw {
+            kind: d.kind,
+            rect: d.rect,
+            fill: d.fill,
+        })
+        .collect())
 }
 
 // ---------------------------------------------------------------- isolated render workers

@@ -191,7 +191,7 @@ pub fn split_spreads(pdf: &str) -> Res<Option<(std::path::PathBuf, Toc)>> {
         };
         let obj = page_obj(&p);
         let cb = cropbox(obj);
-        let mbr = Rect::from_fz(mediabox(obj));
+        let mbr = mu::rect_from_fz(mediabox(obj));
         let off = (cb.x0 as f64, cb.y0 as f64);
         let mut clips = vec![];
         if let Some(g) = gg.filter(|&g| g != 0.0)
