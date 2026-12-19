@@ -124,7 +124,7 @@ rust/crates/
 ├── etk-epub/  xml tree · reader · rebuild · repair · polish · correct · fix · check · analyze
 ├── etk-pdf/   MuPDF layer · extract · layout · ocrfix · builder · writer · convert · verify · preview
 └── etk-cli/   the `ebook-toolkit` binary · calibre · batch · fetch · epubcheck
-rust/crates/spike_hayro/   prototype: hayro instead of MuPDF (see docs/hayro.md)
+rust/crates/spike_hayro/   compares the MuPDF and hayro engines (see docs/hayro.md)
 rust/tools/gen_unidata.py  regenerates the Unicode tables of etk-core
 docs/                      design notes
 ```
@@ -151,8 +151,9 @@ paragraphs in `analyze` reports use a fixed seed.
 
 ## 🛣️ Roadmap: MIT binaries
 
-MuPDF is the only reason the binaries are AGPL. A prototype with [hayro](https://github.com/LaurenzV/hayro)
-(pure Rust, MIT/Apache) already finds 97.7 % of MuPDF's words, in the same order, and is about 2.5× faster;
+MuPDF is the only reason the binaries are AGPL. [hayro](https://github.com/LaurenzV/hayro) (pure Rust,
+MIT/Apache) is a second PDF engine behind the cargo feature `hayro` (`ETK_PDF_ENGINE=hayro` at run time). On a
+100-book corpus it reads 99.97 % of MuPDF's lines identically and renders faster;
 [docs/hayro.md](docs/hayro.md) has the results and what is left to do.
 
 ## ❓ FAQ
