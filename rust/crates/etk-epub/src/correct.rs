@@ -1,6 +1,20 @@
-//! Apply hand-made text corrections to an EPUB, verifiably (port of `epub/correct.py`; see its docstring for
-//! the JSON format). Every correction must apply exactly as expected, otherwise nothing is written and the
-//! mismatches are reported; every change is logged.
+//! Apply hand-made text corrections to an EPUB, verifiably. Every correction must apply exactly as expected,
+//! otherwise nothing is written and the mismatches are reported; every change is logged.
+//!
+//! The corrections file is a JSON list. Each entry is one of:
+//! - `["block text", "new text"]`: replace a whole block (p, li, h1…) whose whitespace-normalised text is
+//!   exactly the first string (it must have no inline markup); `["block text", null]` deletes it;
+//! - `{"find": "…", "replace": "…", "count": n}`: text replacement, also across inline markup for space
+//!   insertions/deletions and line-break hyphens; `"word": true` matches whole words only;
+//! - `{"regex": "…", "replace": "…", "count": n}`: Python-style regex replacement inside text nodes;
+//! - `{"retag": "pre", "to": "p", "count": n}`: rename blocks;
+//! - `{"drop": "sub", "text": "z", "count": n}`: remove inline elements with that tag and text;
+//! - `{"join": "start of block", "sep": " ", "count": n}`: merge each block whose letters start with those
+//!   of the key into the previous block (a paragraph cut by a page break);
+//! - `{"trim": "start of block", "count": n}`: remove the stray dots and spaces before the text of each block
+//!   whose letters start with those of the key, even when markup separates them (`. <b>Title</b>`).
+//!
+//! `count` defaults to 1 and is the exact number of changes expected.
 use crate::xml::{self, Doc, Slot};
 use crate::zipfile::{Zip, write_epub};
 use etk_core::{pyre, pytext};
@@ -59,6 +73,9 @@ fn letters(t: &str) -> String {
         LazyLock::new(|| regex::Regex::new(r"[^\p{L}\p{N}]+").unwrap());
     NON_WORD.replace_all(t, "").to_lowercase()
 }
+
+/// what a `trim` entry removes before a block's text: stray dots and spaces
+const TRIMMABLE: &str = ". \t\n\r\u{a0}…·";
 
 fn take(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
@@ -268,7 +285,7 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
     let mut pair_keys: Vec<String> = Vec::new();
     let mut pairs: HashMap<String, Option<String>> = HashMap::new();
     let mut finds: Vec<Find> = Vec::new();
-    let (mut retags, mut drops, mut joins) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut retags, mut drops, mut joins, mut trims) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for c in list {
         if let Some(pr) = c.as_array() {
             let k = norm(pr.first().and_then(Value::as_str).unwrap_or(""));
@@ -303,6 +320,9 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
             if c.get("join").is_some() {
                 joins.push(c);
             }
+            if c.get("trim").is_some() {
+                trims.push(c);
+            }
         }
     }
     let mut used: HashMap<String, usize> = pair_keys.iter().map(|k| (k.clone(), 0)).collect();
@@ -311,6 +331,7 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
         vec![0i64; drops.len()],
         vec![0i64; joins.len()],
     );
+    let mut thits = vec![0i64; trims.len()];
     let mut hits = vec![0i64; finds.len()];
     let prep = prepare(&mut finds)?;
     let mut log: Vec<String> = Vec::new();
@@ -562,6 +583,32 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
                 log.push(format!("JOIN\t{}\t", str_of(c, "join")));
             }
         }
+        // stray dots before a block's text, even when markup separates them from it (". <b>Title</b>")
+        for (k, c) in trims.iter().enumerate() {
+            let key = letters(str_of(c, "trim"));
+            for el in d.iter(root) {
+                if !leaf_block(&d, el) || !letters(&d.itertext(el)).starts_with(&key) {
+                    continue;
+                }
+                let (segs, full) = segs_full(&d, el);
+                let n = full.find(|ch: char| ch.is_alphanumeric() || !TRIMMABLE.contains(ch)).unwrap_or(0);
+                if full[..n].trim().is_empty() {
+                    continue;
+                }
+                let mut off = 0;
+                for (o, a) in segs {
+                    let t = d.get(o, a).unwrap_or("").to_string();
+                    if off < n {
+                        let cut = (n - off).min(t.len());
+                        d.set(o, a, Some(t[cut..].to_string()));
+                    }
+                    off += t.len();
+                }
+                thits[k] += 1;
+                changed = true;
+                log.push(format!("TRIM\t{}\t", full[..n].trim()));
+            }
+        }
         if changed {
             *raw = d.to_bytes();
         }
@@ -604,6 +651,15 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
             problems.push(format!(
                 "join {}: {h} hits, expected {}",
                 pyre::repr(&take(str_of(c, "join"), 60)),
+                count_of(c)
+            ));
+        }
+    }
+    for (c, h) in trims.iter().zip(&thits) {
+        if *h != count_of(c) {
+            problems.push(format!(
+                "trim {}: {h} hits, expected {}",
+                pyre::repr(&take(str_of(c, "trim"), 60)),
                 count_of(c)
             ));
         }

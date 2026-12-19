@@ -21,6 +21,17 @@ enum Cmd {
     /// Print one member parsed and re-serialised
     XmlDump { epub: String, member: String },
     /// Apply hand-made text corrections (JSON) to an EPUB, verifiably
+    ///
+    /// CORRECTIONS is a JSON list; each entry must apply exactly `count` times (default 1), otherwise nothing
+    /// is written:
+    ///   ["block text", "new text" | null]        replace or delete a whole block
+    ///   {"find": "...", "replace": "...", "word": true?}   text replacement
+    ///   {"regex": "...", "replace": "..."}       regex replacement inside text nodes
+    ///   {"retag": "pre", "to": "p"}              rename blocks
+    ///   {"drop": "sub", "text": "z"}             remove inline elements
+    ///   {"join": "start of block", "sep": " "}   merge a block into the previous one
+    ///   {"trim": "start of block"}               remove stray dots before a block's text
+    #[command(verbatim_doc_comment)]
     Correct {
         src: String,
         dst: String,

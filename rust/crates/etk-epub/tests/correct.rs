@@ -221,3 +221,15 @@ fn line_break_hyphen_across_inline_markup() {
     assert_eq!(n, 2);
     assert!(member(&out, "OEBPS/a.xhtml").contains("<i>these tribu</i><i>nals</i> and protests"));
 }
+
+#[test]
+fn trim_stray_dots_before_a_block_across_markup() {
+    let d = tempfile::tempdir().unwrap();
+    let body = "<p>. <b> Time and Politics</b></p><p><span>.<br/> Quand il fallut</span></p><p>Keep. this</p>";
+    let fx = json!([{"trim": "Time and Politics", "count": 1}, {"trim": "Quand il", "count": 1}]);
+    let (n, out) = run(&d, body, fx).unwrap();
+    assert_eq!(n, 2);
+    let x = member(&out, "OEBPS/a.xhtml");
+    assert!(x.contains("<b>Time and Politics</b>") && x.contains("<span><br") && x.contains(">Quand il fallut</span>") && !x.contains(".<br"), "{x}");
+    assert!(run(&d, body, json!([{"trim": "Keep this", "count": 1}])).unwrap_err().contains("trim 'Keep this': 0 hits, expected 1"));
+}
