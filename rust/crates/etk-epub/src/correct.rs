@@ -156,6 +156,15 @@ fn leaf_block(d: &Doc, id: usize) -> bool {
     is_block(d, id) && !d.nodes[id].children.iter().any(|&c| is_block(d, c))
 }
 
+/// a leaf block with no text and nothing visible in it (no image, svg or object)
+fn blank_block(d: &Doc, id: usize) -> bool {
+    leaf_block(d, id)
+        && d.itertext(id).chars().all(pytext::is_space)
+        && !d.iter(id).into_iter().any(|e| {
+            d.is_element(e) && matches!(d.localname(e), "img" | "image" | "svg" | "object" | "video")
+        })
+}
+
 /// (node, slot) text pieces of a block in reading order
 fn segments(d: &Doc, id: usize, out: &mut Vec<(usize, Slot)>) {
     out.push((id, Slot::Text));
@@ -570,8 +579,9 @@ pub fn correct(src: &str, dst: &str, corrections: &Value) -> Res<(usize, Vec<Str
                 if !leaf_block(&d, el) || !letters(&d.itertext(el)).starts_with(&key) {
                     continue;
                 }
+                // skip comments and blank spacer blocks (`<p><b> </b></p>`) between the two halves
                 let mut prev = d.previous(el);
-                while let Some(p) = prev.filter(|&p| !d.is_element(p)) {
+                while let Some(p) = prev.filter(|&p| !d.is_element(p) || blank_block(&d, p)) {
                     prev = d.previous(p);
                 }
                 let Some(prev) = prev.filter(|&p| leaf_block(&d, p)) else {

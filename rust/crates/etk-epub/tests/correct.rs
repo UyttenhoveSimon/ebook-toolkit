@@ -200,6 +200,17 @@ fn join_paragraph_cut_by_page_break() {
 }
 
 #[test]
+fn join_skips_blank_spacer_blocks() {
+    let d = tempfile::tempdir().unwrap();
+    let body = "<p>one that can combine</p><p/><p><b> </b></p><p><img src=\"x.png\"/></p><p>solid strategies</p><p/><p>style.</p>";
+    let fx = json!([{"join": "solid strategies", "count": 1}, {"join": "style.", "count": 1}]);
+    let (_, out) = run(&d, body, fx).unwrap();
+    let x = member(&out, "OEBPS/a.xhtml");
+    // the image block stops the walk back; the empty <p/> between the last halves is skipped
+    assert!(x.contains("<p>one that can combine</p><p/><p><b> </b></p><p><img src=\"x.png\"/> solid strategies style.</p>"), "{x}");
+}
+
+#[test]
 fn join_key_ignores_spacing_fixed_before() {
     let d = tempfile::tempdir().unwrap();
     let fx = json!([{"regex": r"(?<=\w) - (?=\w)", "replace": "-"}, {"join": "cost - effective"}]);
