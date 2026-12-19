@@ -6,3 +6,15 @@ members = ["crates/*"]
 edition = "2024"
 license = "MIT"
 version = "2.0.0"
+
+# hayro with `OutlineGlyph::font_info` (names and styles of Type 1 and standard fonts), until upstream has it
+[patch.crates-io]
+hayro = { git = "https://github.com/UyttenhoveSimon/hayro", branch = "font-info-0.10" }
+hayro-font = { git = "https://github.com/UyttenhoveSimon/hayro", branch = "font-info-0.10" }
+hayro-interpret = { git = "https://github.com/UyttenhoveSimon/hayro", branch = "font-info-0.10" }
+hayro-syntax = { git = "https://github.com/UyttenhoveSimon/hayro", branch = "font-info-0.10" }
+hayro-cmap = { git = "https://github.com/UyttenhoveSimon/hayro", branch = "font-info-0.10" }
+hayro-ccitt = { git = "https://github.com/UyttenhoveSimon/hayro", branch = "font-info-0.10" }
+hayro-jbig2 = { git = "https://github.com/UyttenhoveSimon/hayro", branch = "font-info-0.10" }
+hayro-jpeg2000 = { git = "https://github.com/UyttenhoveSimon/hayro", branch = "font-info-0.10" }
+hayro-postscript = { git = "https://github.com/UyttenhoveSimon/hayro", branch = "font-info-0.10" }
