@@ -22,6 +22,8 @@ fn python_test_suite_conversions() {
     std::fs::create_dir_all(&tmp).unwrap();
     // the only test in this binary: nothing else reads the environment meanwhile
     unsafe { std::env::set_var("EBOOK_TOOLKIT_DICT", fixtures().join("words")) };
+    // the fixtures are MuPDF's output
+    unsafe { std::env::set_var("ETK_PDF_ENGINE", "mupdf") };
     let mut bad = vec![];
     for c in cases.as_array().unwrap() {
         let name = c["name"].as_str().unwrap();

@@ -1,5 +1,5 @@
-//! The PDF layer the converter reads through: MuPDF (`mu`), or hayro (`hy`, cargo feature `hayro`, chosen at
-//! run time with `ETK_PDF_ENGINE=hayro`).
+//! The PDF layer the converter reads through: hayro (`hy`), or MuPDF (`mu`, cargo feature `mupdf`; with both,
+//! chosen at run time with `ETK_PDF_ENGINE=mupdf`).
 #[cfg(feature = "hayro")]
 use crate::hy;
 #[cfg(feature = "mupdf")]
@@ -68,7 +68,7 @@ pub enum Pix {
 /// The engine `Doc::open` uses
 pub fn hayro_engine() -> bool {
     !cfg!(feature = "mupdf")
-        || cfg!(feature = "hayro") && std::env::var("ETK_PDF_ENGINE").is_ok_and(|v| v == "hayro")
+        || cfg!(feature = "hayro") && std::env::var("ETK_PDF_ENGINE").map_or(true, |v| v != "mupdf")
 }
 
 #[cfg(not(any(feature = "mupdf", feature = "hayro")))]

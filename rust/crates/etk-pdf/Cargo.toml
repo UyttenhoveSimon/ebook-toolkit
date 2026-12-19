@@ -24,10 +24,10 @@ uuid = { version = "1.29.3", features = ["v4"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [features]
-default = ["mupdf"]
-# MuPDF (AGPL-3.0) as the PDF engine
+default = ["hayro"]
+# MuPDF (AGPL-3.0) as a second PDF engine, picked with ETK_PDF_ENGINE=mupdf
 mupdf = ["etk-epub/mupdf", "dep:mupdf", "dep:mupdf-sys", "dep:lock_api", "dep:parking_lot"]
-# read PDFs with hayro when ETK_PDF_ENGINE=hayro
+# hayro (MIT/Apache-2.0) as the PDF engine
 hayro = ["dep:hayro", "dep:hayro-cmap", "dep:self_cell", "dep:skrifa"]
 
 [dev-dependencies]

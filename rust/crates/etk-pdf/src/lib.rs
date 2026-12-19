@@ -1,5 +1,5 @@
-//! PDF to EPUB conversion (port of `ebook_toolkit.pdf`), on MuPDF through the `mupdf` crate, or on hayro
-//! (cargo feature `hayro`, `ETK_PDF_ENGINE=hayro`).
+//! PDF to EPUB conversion (port of `ebook_toolkit.pdf`), on hayro (cargo feature `hayro`, the default), or
+//! on MuPDF through the `mupdf` crate (cargo feature `mupdf`; with both, `ETK_PDF_ENGINE=mupdf` picks it).
 pub mod builder;
 pub mod constants;
 pub mod convert;

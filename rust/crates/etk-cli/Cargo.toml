@@ -21,8 +21,8 @@ name = "ebook-toolkit"
 path = "src/main.rs"
 
 [features]
-default = ["mupdf"]
-# MuPDF (AGPL-3.0) as the PDF engine
+default = ["hayro"]
+# MuPDF (AGPL-3.0) as a second PDF engine, picked with ETK_PDF_ENGINE=mupdf; a binary with it is AGPL
 mupdf = ["etk-pdf/mupdf", "etk-epub/mupdf"]
-# hayro (MIT/Apache-2.0) as the PDF engine; with mupdf too, ETK_PDF_ENGINE=hayro picks it
+# hayro (MIT/Apache-2.0) as the PDF engine
 hayro = ["etk-pdf/hayro"]

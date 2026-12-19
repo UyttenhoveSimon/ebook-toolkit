@@ -6,4 +6,4 @@ version.workspace = true
 
 [dependencies]
 etk-core = { version = "2.0.0", path = "../etk-core" }
-etk-pdf = { version = "2.0.0", path = "../etk-pdf", features = ["hayro"] }
+etk-pdf = { version = "2.0.0", path = "../etk-pdf", default-features = false, features = ["hayro", "mupdf"] }
